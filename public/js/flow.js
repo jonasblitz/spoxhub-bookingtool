@@ -32,6 +32,21 @@ const FLOW_SCREENS = [
   { id: 'service-type',      autoAdvance: true,
     validate: () => !!BookingState.get('serviceType') || 'Bitte wähle Inspektion oder Reparatur.' },
 
+  { id: 'inspektion-select',
+    // Nur zeigen, wenn Inspektion gewählt UND es mehr als eine Inspektions-Option
+    // gibt (sonst ist die einzige bereits automatisch gewählt → Screen überspringen).
+    show: () => BookingState.get('serviceType') === 'inspektion'
+                && typeof inspektionOptionCount === 'function' && inspektionOptionCount() > 1,
+    onEnter: () => window.renderInspektionOptions?.(),
+    validate: () => {
+      const sel = (BookingState.get('selectedServices') || []).find(s => s.bereich === 'Inspektion');
+      if (!sel) return 'Bitte wähle eine Inspektion.';
+      if (sel.isErstinspektion && !BookingState.get('erstinspektionConfirmed'))
+        return 'Bitte bestätige, dass dein Rad weniger als 300 km gefahren ist.';
+      return true;
+    }
+  },
+
   { id: 'inspektion-additional',
     show: () => BookingState.get('serviceType') === 'inspektion',
     // Default ist "Nein" — kein expliziter Klick nötig. User klickt "Ja"
@@ -70,7 +85,7 @@ const FLOW_SCREENS = [
 
   // Phase 3 — Dein Rad (kombinierter Screen: Marke + Modell + Rahmennummer, alles optional)
   { id: 'bike-brand',
-    onEnter: () => window.prefillFormFromState?.(),
+    onEnter: () => { window.renderBikeChooser?.(); window.prefillFormFromState?.(); },
     validate: () => {
       const b = BookingState.get('bike') || {};
       // Marke ist optional. Wenn gesetzt, gilt aber die Blacklist.
@@ -112,7 +127,9 @@ const FLOW_SCREENS = [
   // Phase 5 — Zahlung
   { id: 'payment',
     onEnter: () => window.onEnterPayment?.(),
-    validate: () => !!BookingState.get('depositPaid') || 'Bitte schließe die Anzahlung ab.' },
+    // Erst weiter, wenn der Server die Buchung bestätigt hat — nicht schon bei
+    // kassierter Anzahlung (sonst „Falsch-Bestätigung", B3).
+    validate: () => !!BookingState.get('bookingConfirmed') || 'Bitte schließe die Buchung ab.' },
 
   { id: 'confirmation',
     onEnter: () => window.onEnterConfirmation?.() },

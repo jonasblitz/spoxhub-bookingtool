@@ -1,8 +1,32 @@
 <section class="screen-panel is-hidden" data-screen="inspektion-select">
+  <style>
+    .erst-confirm { margin-top: 1rem; padding: .85rem 1rem; border: 1px solid #d9c2df; background: #faf5fb; border-radius: .6rem; }
+    .erst-confirm__label { display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; font-size: .95rem; line-height: 1.4; color: #2a2033; }
+    .erst-confirm__label strong { color: #5a0064; }
+    .erst-confirm__label input { margin-top: .2rem; width: 1.05rem; height: 1.05rem; flex: none; accent-color: #5a0064; }
+    .erst-confirm__hint { margin: .5rem 0 0 1.65rem; font-size: .82rem; color: #6b6b6b; }
+  </style>
   <h2 class="screen-panel__question">Welche Inspektion?</h2>
   <p class="screen-panel__hint">Wähle das passende Paket für dein Rad.</p>
 
   <div id="inspektion-options" class="grid grid-cols-1 gap-3">
-    <!-- dynamisch gefüllt -->
+    <!-- dynamisch gefüllt (renderInspektionOptions) -->
+  </div>
+
+  <!-- Pflicht-Bestätigung für die Erstinspektion (< 300 km) -->
+  <div id="erst-confirm" class="erst-confirm" hidden>
+    <label class="erst-confirm__label">
+      <input type="checkbox" id="erst-confirm-cb" onchange="onErstConfirmChange(this.checked)">
+      <span>Ich bestätige, dass mein Rad weniger als <strong>300&nbsp;km</strong> gefahren ist.</span>
+    </label>
+    <p class="erst-confirm__hint">Die Erstinspektion ist nur für nahezu neue Räder vorgesehen.</p>
+  </div>
+
+  <div class="screen-footer">
+    <div class="screen-footer__inner">
+      <button type="button" id="btn-inspektion-next" class="btn-cta" onclick="flowNext()">
+        Weiter
+      </button>
+    </div>
   </div>
 </section>

@@ -15,6 +15,11 @@
 </head>
 <body class="min-h-screen">
 
+  <% if (typeof appEnv !== 'undefined' && appEnv === 'dev') { %>
+  <!-- DEV-Umgebung: sichtbares Badge zur Verwechslungssicherheit -->
+  <div class="dev-badge" aria-label="Testumgebung">DEV · Testumgebung · Sandbox-Zahlung</div>
+  <% } %>
+
   <!-- Progress Bar + Back Button -->
   <%- include('partials/progress-bar') %>
 
@@ -33,6 +38,7 @@
 
     <!-- Phase 2 — Service -->
     <%- include('partials/screens/04-service-type') %>
+    <%- include('partials/screens/05-inspektion-select') %>
     <%- include('partials/screens/06-inspektion-additional') %>
     <%- include('partials/screens/08-repair-catalog') %>
     <%- include('partials/screens/09-repair-more') %>

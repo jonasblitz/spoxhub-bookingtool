@@ -89,6 +89,18 @@ function updateSidebar() {
           <span class="text-text-secondary whitespace-nowrap ml-2">${formatPrice(overage.cost)}</span>
         </div>`;
       }
+
+      // Gutschein-Rabatt (z. B. HERBSTBLITZ26)
+      const sbVoucher = state.pricing?.voucherDiscount;
+      if (sbVoucher && sbVoucher.amount > 0) {
+        sbServices.innerHTML += `<div class="flex items-start justify-between text-sm py-1">
+          <span class="flex items-center gap-2 text-neon-lime">
+            <span class="w-1.5 h-1.5 rounded-full bg-neon-lime flex-shrink-0"></span>
+            <span>Gutschein ${sbVoucher.code}</span>
+          </span>
+          <span class="text-neon-lime whitespace-nowrap ml-2">−${formatPrice(sbVoucher.amount)}</span>
+        </div>`;
+      }
     }
   }
 
@@ -211,6 +223,14 @@ function updateMobileDrawer(state) {
       <span class="text-text-secondary">Anfahrt</span>
       <span class="text-white">${mobileTravelFee > 0 ? formatPrice(mobileTravelFee) : 'Kostenlos'}</span>
     </div>`;
+
+    const mobVoucher = state.pricing?.voucherDiscount;
+    if (mobVoucher && mobVoucher.amount > 0) {
+      html += `<div class="flex justify-between text-sm text-neon-lime">
+        <span>Gutschein ${mobVoucher.code}</span>
+        <span>−${formatPrice(mobVoucher.amount)}</span>
+      </div>`;
+    }
 
     const servicesSubtotal = (state.selectedServices || [])
       .reduce((sum, s) => sum + (s.price || 0), 0);

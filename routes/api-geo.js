@@ -1,7 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const { geocodeAddress, checkReachabilityFrom } = require('../lib/traveltime');
+const { geocodeAddress } = require('../lib/traveltime');
 const { getActiveMobileCalendars } = require('../lib/calendars');
+const { calendarsForLocation } = require('../lib/service-areas');
 const config = require('../lib/config');
 
 // Fallback wenn Airtable-Config nicht erreichbar — Live-Wert kommt aus Tabelle Konfiguration.
@@ -14,9 +15,9 @@ router.post('/check', async (req, res) => {
   // Travel-Fee jetzt zentral aus Konfiguration (mit Fallback).
   const TRAVEL_FEE_EUR = await config.get('TravelFeeEUR', TRAVEL_FEE_FALLBACK_EUR);
 
-  // Mock fallback if TravelTime keys missing (dev only)
-  if (!process.env.TRAVELTIME_APP_ID || !process.env.TRAVELTIME_API_KEY) {
-    console.warn('[geo] TravelTime not configured — mock response');
+  // Mock fallback if TomTom key missing (dev only)
+  if (!process.env.TOMTOM_API_KEY) {
+    console.warn('[geo] TomTom not configured — mock response');
     const mobileCals = await getActiveMobileCalendars();
     return res.json({
       reachable: true,
@@ -49,22 +50,22 @@ router.post('/check', async (req, res) => {
     });
   }
 
-  const checks = await Promise.all(mobileCals.map(async cal => {
-    try {
-      const r = await checkReachabilityFrom(coords.lat, coords.lng,
-        { lat: cal.lat, lng: cal.lng }, cal.maxMin);
-      console.log(`[geo] check ${cal.name} (limit=${cal.maxMin} min): reachable=${r.reachable}, travel=${r.travelTimeMinutes ?? '–'} min`);
-      return { ...r, calendarId: cal.id, calendarName: cal.name, prio: cal.prio };
-    } catch (err) {
-      console.error(`[geo] reachability error for cal ${cal.id}:`, err.message);
-      return null;
-    }
-  }));
+  // 3. Point-in-Polygon: welche Kalender-Gebiete enthalten den Punkt? (0 API-Calls)
+  let matchingIds;
+  try {
+    matchingIds = await calendarsForLocation(coords.lat, coords.lng);
+  } catch (err) {
+    console.error('[geo] calendars_for_location error:', err.message);
+    return res.status(500).json({ error: 'Fehler bei der Adressprüfung. Bitte versuche es erneut.' });
+  }
 
-  // 3. Pick the best eligible calendar: shortest travel time, tie-broken by priority
-  const eligible = checks
-    .filter(c => c && c.reachable)
-    .sort((a, b) => (a.travelTimeMinutes - b.travelTimeMinutes) || (a.prio - b.prio));
+  // Nur aktive Mobil-Kalender zulassen und mit Airtable-Daten (Name/Prio) mergen.
+  const idSet = new Set(matchingIds);
+  const eligible = mobileCals
+    .filter(cal => idSet.has(Number(cal.id)))
+    .sort((a, b) => (a.prio - b.prio)); // Tie-Break: niedrigere Priorität-Zahl gewinnt
+
+  console.log(`[geo] point-in-polygon "${coords.label}": eligible=[${eligible.map(c => c.name).join(', ') || '–'}]`);
 
   if (eligible.length === 0) {
     return res.json({
@@ -76,20 +77,14 @@ router.post('/check', async (req, res) => {
   }
 
   const best = eligible[0];
-  console.log(`[geo] picked calendar ${best.calendarName} (${best.calendarId}) — ${best.travelTimeMinutes} min`);
-
   res.json({
     reachable: true,
-    travelTimeMinutes: best.travelTimeMinutes,
     travelFee: TRAVEL_FEE_EUR,
-    calendarId: best.calendarId,
-    calendarName: best.calendarName,
+    calendarId: best.id,
+    calendarName: best.name,
     address: coords.label,
     coords,
-    // Optionally: full breakdown of all eligible calendars
-    eligible: eligible.map(e => ({
-      calendarId: e.calendarId, name: e.calendarName, travelTimeMinutes: e.travelTimeMinutes
-    }))
+    eligible: eligible.map(e => ({ calendarId: e.id, name: e.name }))
   });
 });
 

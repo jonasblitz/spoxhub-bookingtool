@@ -95,6 +95,13 @@ function updatePriceSummary() {
     </div>`;
   }
 
+  if (pricing.voucherDiscount && pricing.voucherDiscount.amount > 0) {
+    html += `<div class="price-line">
+      <span class="price-line__label">Gutschein ${pricing.voucherDiscount.code}</span>
+      <span class="price-line__value">−${formatPrice(pricing.voucherDiscount.amount)}</span>
+    </div>`;
+  }
+
   linesEl.innerHTML = html;
   if (totalEl) totalEl.textContent = formatPrice(pricing.total);
 }
@@ -534,6 +541,11 @@ async function confirmBooking() {
     throw new Error(result.error || 'Buchung fehlgeschlagen.');
   }
 
+  // Einziges belastbares Erfolgssignal: der Server hat den Termin wirklich
+  // angelegt. Nur dieses Flag darf die Confirmation-Seite freischalten
+  // (siehe onEnterPayment / flow.js payment-validate).
+  BookingState.set('bookingConfirmed', true);
+
   // Snapshot the booking details (still useful for analytics or fallback screen).
   const slot = BookingState.get('selectedSlot');
   BookingState.set('bookingResult', {
@@ -542,6 +554,22 @@ async function confirmBooking() {
     totalPrice:   BookingState.get('pricing')?.total,
     customerEmail: BookingState.get('customer')?.email
   });
+
+  // Account-Anlage nach erfolgreicher Buchung: wenn Checkbox aktiv UND der User
+  // nicht eingeloggt ist, Magic-Link an die eingegebene Email schicken. Fire-
+  // and-forget — Fehler blockieren den Redirect nicht.
+  try {
+    const wantsAccount = document.getElementById('consent-create-account')?.checked;
+    const alreadyIn    = !!(window.Auth && window.Auth.getToken && window.Auth.getToken());
+    const email        = BookingState.get('customer')?.email;
+    if (wantsAccount && !alreadyIn && email) {
+      fetch(API_BASE + '/api/auth/magic-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      }).catch(err => console.warn('[booking] account magic-link:', err.message));
+    }
+  } catch (_) { /* ignore */ }
 
   // Redirect to the dedicated "Danke"-page instead of the in-app confirmation
   // screen. When embedded in an iframe, ask the parent to navigate the top

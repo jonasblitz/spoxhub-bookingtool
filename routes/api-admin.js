@@ -3,6 +3,7 @@ const router = express.Router();
 const { loadCalendars, updateCalendarFields, invalidateCache } = require('../lib/calendars');
 const { getIsochrone } = require('../lib/timemap');
 const { listGeocoded, syncFromEtermin } = require('../lib/locations');
+const serviceAreas = require('../lib/service-areas');
 
 router.get('/calendars', async (req, res) => {
   try {
@@ -53,13 +54,13 @@ router.get('/isochrone/:recordId', async (req, res) => {
     const cals = await loadCalendars();
     const cal = cals.find(c => c.recordId === recordId);
     if (!cal) return res.status(404).json({ error: 'Kalender nicht gefunden' });
-    if (!Number.isFinite(cal.lat) || !Number.isFinite(cal.lng) || !(cal.maxMin > 0)) {
+    // Optionaler Fahrzeit-Override (?maxMin=) für den Editor.
+    const maxMin = Number(req.query.maxMin) > 0 ? Number(req.query.maxMin) : cal.maxMin;
+    if (!Number.isFinite(cal.lat) || !Number.isFinite(cal.lng) || !(maxMin > 0)) {
       return res.status(400).json({ error: 'StartLat/StartLng/MaxFahrzeitMin fehlt' });
     }
-    const shapes = await getIsochrone({
-      lat: cal.lat, lng: cal.lng, maxMinutes: cal.maxMin
-    });
-    res.json({ shapes, calendar: cal });
+    const shapes = await getIsochrone({ lat: cal.lat, lng: cal.lng, maxMinutes: maxMin });
+    res.json({ shapes, calendar: cal, maxMin });
   } catch (err) {
     console.error('[admin] isochrone error:', err);
     res.status(500).json({ error: err.message });
@@ -84,6 +85,44 @@ router.post('/locations/sync', async (req, res) => {
     res.json({ ok: true, stats, log: messages });
   } catch (err) {
     console.error('[admin] locations sync error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Einsatzgebiete (Polygone) ──────────────────────────────────────────────
+
+// Alle gespeicherten Gebiete als GeoJSON-FeatureCollection.
+router.get('/service-areas', async (req, res) => {
+  try {
+    res.json(await serviceAreas.getGeoJSON());
+  } catch (err) {
+    console.error('[admin] service-areas get error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Gebiet speichern/ersetzen. Body: { calendarId (eTermin-ID), name, geojson, color }
+router.post('/service-areas', async (req, res) => {
+  const { calendarId, name, geojson, color } = req.body || {};
+  if (!Number.isFinite(Number(calendarId)) || !name || !geojson) {
+    return res.status(400).json({ error: 'calendarId, name, geojson erforderlich' });
+  }
+  try {
+    const id = await serviceAreas.upsertAreaFromGeoJSON(Number(calendarId), String(name), geojson, color || '#2563eb');
+    res.json({ ok: true, id });
+  } catch (err) {
+    console.error('[admin] service-areas save error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Gebiet löschen.
+router.delete('/service-areas/:id', async (req, res) => {
+  try {
+    await serviceAreas.deleteArea(req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[admin] service-areas delete error:', err);
     res.status(500).json({ error: err.message });
   }
 });

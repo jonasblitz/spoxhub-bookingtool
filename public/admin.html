@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+<link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css" />
 <style>
   :root {
     --bg: #0f0717;
@@ -181,6 +182,8 @@
   <aside class="sidebar">
     <h1>Einsatzradien</h1>
     <div class="sub">Fahrzeuge aus Airtable · Karte rechts zeigt Reichweite</div>
+    <label class="plz-toggle"><input type="checkbox" id="plzToggle"> PLZ-Grenzen anzeigen</label>
+    <button id="plzDownload" class="sync-btn" type="button" style="width:100%;margin:0 0 12px;">⬇︎ Abgedeckte PLZ als CSV</button>
     <div id="list" class="empty">Lade Kalender…</div>
 
     <div class="section-head">
@@ -193,9 +196,52 @@
 </div>
 <div id="toast" class="toast"></div>
 
+<div id="areaEditor" class="area-editor" hidden>
+  <div class="ae-title">Gebiet bearbeiten: <span id="ae-name">–</span></div>
+  <div class="ae-row">
+    <label>Fahrzeit</label>
+    <input id="ae-min" type="number" min="1" step="1" value="15"><span class="ae-unit">Min</span>
+    <label>Auflösung</label>
+    <select id="ae-res">
+      <option value="0">TomTom (grob)</option>
+      <option value="120" selected>Mittel</option>
+      <option value="240">Fein</option>
+      <option value="480">Sehr fein</option>
+    </select>
+    <button id="ae-generate">Aus Fahrzeit generieren</button>
+  </div>
+  <div class="ae-hint">Punkte ziehen zum Anpassen · auf eine Kante klicken = Punkt hinzufügen · Punkt anklicken + Entf/Rechtsklick = löschen.</div>
+  <div class="ae-actions">
+    <button id="ae-save" class="primary">Speichern</button>
+    <button id="ae-delete">Gebiet löschen</button>
+    <button id="ae-close">Fertig</button>
+  </div>
+</div>
+<style>
+  .area-editor {
+    position: absolute; left: 340px; top: 16px; z-index: 1200;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.4);
+    width: min(520px, calc(100vw - 360px)); font-size: 13px;
+  }
+  .area-editor[hidden] { display: none; }
+  .ae-title { font-weight: 700; margin-bottom: 8px; }
+  .ae-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .ae-row label { color: var(--muted, #9aa); }
+  .ae-row input[type=number] { width: 58px; }
+  .ae-unit { color: var(--muted, #9aa); margin-left: -2px; }
+  .ae-hint { color: var(--muted, #9aa); font-size: 11px; margin-bottom: 8px; line-height: 1.4; }
+  .ae-actions { display: flex; gap: 6px; }
+  .area-editor button { cursor: pointer; }
+  .area-editor button.primary { background: var(--neon); color: #000; font-weight: 700; border: 0; border-radius: 6px; padding: 6px 12px; }
+  .plz-toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted, #9aa); margin: 6px 0 10px; cursor: pointer; }
+  .plz-toggle input { cursor: pointer; }
+</style>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.min.js"></script>
 <script>
   const API_BASE = (() => {
     const p = window.location.pathname;
@@ -226,7 +272,7 @@
       { attribution: '&copy; OSM &copy; CARTO', maxZoom: 19, subdomains: 'abcd' }
     )
   };
-  const DEFAULT_TILE = 'CARTO Voyager (hell)';
+  const DEFAULT_TILE = 'CARTO Positron (sehr hell)';
   const savedTile = localStorage.getItem('admin.tilestyle') || DEFAULT_TILE;
   const initialTile = tilePresets[savedTile] ? savedTile : DEFAULT_TILE;
   tilePresets[initialTile].addTo(map);
@@ -340,9 +386,10 @@
           ${bufferRow}
           <div class="actions">
             <button data-act="save">Speichern</button>
-            <button data-act="show" class="primary">Radius zeigen</button>
+            <button data-act="show">Gebiet zeigen</button>
+            <button data-act="edit" class="primary">Gebiet bearbeiten</button>
           </div>
-          <div class="hint">Marker auf der Karte verschiebbar (auto-save).</div>
+          <div class="hint">Marker verschiebbar (auto-save). „Gebiet bearbeiten" öffnet den Polygon-Editor.</div>
         ` : `
           ${zeitenRow}
           <div class="actions">
@@ -362,7 +409,9 @@
     const saveBtn = el.querySelector('[data-act="save"]');
     const showBtn = el.querySelector('[data-act="show"]');
     if (saveBtn) saveBtn.addEventListener('click', () => saveCard(c.recordId));
-    if (showBtn) showBtn.addEventListener('click', () => showIsochrone(c.recordId));
+    if (showBtn) showBtn.addEventListener('click', () => showSavedArea(c.recordId));
+    const editBtn = el.querySelector('[data-act="edit"]');
+    if (editBtn) editBtn.addEventListener('click', () => openAreaEditor(c.recordId));
     const aktivCb = el.querySelector('input[data-f="aktiv"]');
     if (aktivCb) aktivCb.addEventListener('change', () => toggleAktiv(c.recordId, aktivCb.checked));
   }
@@ -579,6 +628,148 @@
   }
   const escapeAttr = escapeHtml;
 
+  // ─── Polygon-Editor (Geoman) ────────────────────────────────────────────────
+  const ae = { recordId:null, calId:null, name:'', color:'#2563eb', layer:null, areaId:null, geo:null };
+  const aeEl = document.getElementById('areaEditor');
+
+  async function aeLoadGeo() {
+    try { const r = await fetch(`${API_BASE}/api/admin/service-areas`); ae.geo = await r.json(); }
+    catch { ae.geo = { type:'FeatureCollection', features:[] }; }
+  }
+  function aeClearLayer() { if (ae.layer) { try { ae.layer.pm && ae.layer.pm.disable(); } catch(_){} map.removeLayer(ae.layer); ae.layer = null; } }
+
+  async function openAreaEditor(recordId) {
+    const c = state.calendars.find(x => x.recordId === recordId);
+    if (!c) return;
+    ae.recordId = recordId; ae.calId = c.id; ae.name = c.name;
+    ae.color = COLORS[state.calendars.indexOf(c) % COLORS.length];
+    document.getElementById('ae-name').textContent = c.name;
+    document.getElementById('ae-min').value = c.maxMin || 15;
+    aeEl.hidden = false;
+    selectCard(recordId);
+    removeShape(recordId);              // statische Isochrone ausblenden
+    await aeLoadGeo();
+    aeClearLayer();
+    const feat = (ae.geo.features || []).find(f => Number(f.properties && f.properties.etermin_calendar_id) === Number(c.id));
+    if (feat) {
+      ae.areaId = feat.properties.id;
+      ae.layer = L.geoJSON(feat, { style: { color: ae.color, weight:2, fillColor: ae.color, fillOpacity:.15 } }).getLayers()[0];
+      ae.layer.addTo(map);
+      ae.layer.pm.enable({ allowSelfIntersection:false });
+      map.fitBounds(ae.layer.getBounds(), { padding:[40,40] });
+      toast('Gebiet geladen — Punkte bearbeitbar');
+    } else {
+      ae.areaId = null;
+      toast('Kein Gebiet — „Aus Fahrzeit generieren" oder Polygon zeichnen');
+      map.pm.enableDraw('Polygon');
+      map.once('pm:create', e => {
+        map.pm.disableDraw();
+        ae.layer = e.layer;
+        ae.layer.setStyle && ae.layer.setStyle({ color: ae.color, weight:2, fillColor: ae.color, fillOpacity:.15 });
+        ae.layer.pm.enable({ allowSelfIntersection:false });
+      });
+    }
+  }
+
+  // Verdichtet einen Ring [[lat,lng]] auf ~target Punkte (längste Kante teilen).
+  function densifyRing(ring, target) {
+    const pts = ring.slice();
+    while (pts.length < target) {
+      let mi = 0, md = -1;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i+1) % pts.length];
+        const d = (a[0]-b[0])**2 + (a[1]-b[1])**2;
+        if (d > md) { md = d; mi = i; }
+      }
+      const a = pts[mi], b = pts[(mi+1) % pts.length];
+      pts.splice(mi+1, 0, [(a[0]+b[0])/2, (a[1]+b[1])/2]);
+    }
+    return pts;
+  }
+
+  async function aeGenerate() {
+    const min = Number(document.getElementById('ae-min').value) || 15;
+    const res = Number(document.getElementById('ae-res').value) || 0;
+    toast('Berechne Isochrone…');
+    try {
+      const r = await fetch(`${API_BASE}/api/admin/isochrone/${ae.recordId}?maxMin=${min}`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      const shell = (d.shapes && d.shapes[0] && d.shapes[0].shell || []).map(p => [p.lat, p.lng]);
+      if (!shell.length) throw new Error('Keine Isochrone');
+      const ring = res > 0 ? densifyRing(shell, res) : shell;
+      map.pm.disableDraw();
+      aeClearLayer();
+      ae.layer = L.polygon(ring, { color: ae.color, weight:2, fillColor: ae.color, fillOpacity:.15 }).addTo(map);
+      ae.layer.pm.enable({ allowSelfIntersection:false });
+      map.fitBounds(ae.layer.getBounds(), { padding:[40,40] });
+      toast(`Isochrone ${min} Min · ${ring.length} Punkte — anpassbar`);
+    } catch (e) { toast('Fehler: ' + e.message, true); }
+  }
+
+  async function aeSave() {
+    if (!ae.layer) { toast('Kein Polygon vorhanden', true); return; }
+    const geom = ae.layer.toGeoJSON().geometry;
+    try {
+      const r = await fetch(`${API_BASE}/api/admin/service-areas`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ calendarId: ae.calId, name: `${ae.name} Gebiet`, geojson: geom, color: ae.color })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      ae.areaId = d.id;
+      toast('Gebiet gespeichert ✓');
+    } catch (e) { toast('Speichern fehlgeschlagen: ' + e.message, true); }
+  }
+
+  async function aeDelete() {
+    if (!ae.areaId) { aeClearLayer(); map.pm.disableDraw(); toast('Nichts gespeichert'); return; }
+    if (!confirm('Gespeichertes Gebiet wirklich löschen?')) return;
+    try {
+      await fetch(`${API_BASE}/api/admin/service-areas/${ae.areaId}`, { method:'DELETE' });
+      ae.areaId = null; aeClearLayer(); toast('Gelöscht');
+      await renderSavedAreas();
+    } catch (e) { toast('Fehler: ' + e.message, true); }
+  }
+
+  function aeClose() {
+    map.pm.disableDraw();
+    aeClearLayer();
+    aeEl.hidden = true;
+    renderSavedAreas();   // gespeicherte Gebiete (inkl. gerade gespeichertem) wieder statisch anzeigen
+  }
+
+  document.getElementById('ae-generate').addEventListener('click', aeGenerate);
+  document.getElementById('ae-save').addEventListener('click', aeSave);
+  document.getElementById('ae-delete').addEventListener('click', aeDelete);
+  document.getElementById('ae-close').addEventListener('click', aeClose);
+
+  // ─── Anzeige der GESPEICHERTEN Gebiete (service_areas) ──────────────────────
+  async function renderSavedAreas(fit = false) {
+    await aeLoadGeo();
+    state.layers.forEach(l => { try { map.removeLayer(l); } catch(_){} });
+    state.layers.clear();
+    (ae.geo.features || []).forEach(f => {
+      const calId = Number(f.properties && f.properties.etermin_calendar_id);
+      const cal = state.calendars.find(c => Number(c.id) === calId);
+      if (!cal) return;
+      const color = COLORS[state.calendars.indexOf(cal) % COLORS.length];
+      const layer = L.geoJSON(f, { style: { color, weight:2, fillColor: color, fillOpacity:.15 } })
+        .bindPopup(`<b>${escapeHtml(cal.name)}</b><br>${escapeHtml(f.properties.name || '')}`);
+      layer.addTo(map);
+      state.layers.set(cal.recordId, layer);
+    });
+    if (fit) fitToAll();
+  }
+
+  // „Gebiet zeigen": auf das gespeicherte Gebiet des Kalenders zoomen.
+  function showSavedArea(recordId) {
+    selectCard(recordId);
+    const layer = state.layers.get(recordId);
+    if (layer) { try { map.fitBounds(layer.getBounds(), { padding:[40,40] }); layer.openPopup(); } catch(_){} }
+    else toast('Kein gespeichertes Gebiet — über „Gebiet bearbeiten" anlegen');
+  }
+
   async function autoLoadShapes() {
     const eligible = state.calendars.filter(c =>
       c.aktiv && c.typ === 'mobil'
@@ -693,8 +884,117 @@
 
   document.getElementById('syncBtn').addEventListener('click', syncLocations);
 
+  // ─── PLZ-Grenzen-Overlay (OSM, region-gefiltert, statische Datei) ──────────
+  let plzLayer = null;
+  document.getElementById('plzToggle').addEventListener('change', async (e) => {
+    if (e.target.checked) {
+      if (!plzLayer) {
+        toast('Lade PLZ-Grenzen…');
+        try {
+          const gj = await getPlzGeo();
+          plzLayer = L.geoJSON(gj, {
+            style: { color:'#6b7280', weight:1, opacity:.6, fill:false },
+            onEachFeature: (f, lyr) => lyr.bindTooltip('PLZ ' + f.properties.plz, { sticky:true })
+          });
+        } catch (err) { toast('PLZ-Overlay Fehler: ' + err.message, true); e.target.checked = false; return; }
+      }
+      plzLayer.addTo(map);
+      if (plzLayer.bringToBack) plzLayer.bringToBack();
+      toast('PLZ-Grenzen an (auf eine Linie zeigen zeigt die PLZ)');
+    } else if (plzLayer) {
+      map.removeLayer(plzLayer);
+    }
+  });
+
+  // ─── Abgedeckte PLZ als CSV exportieren ─────────────────────────────────────
+  // PLZ gilt als abgedeckt, wenn ihr Repräsentativpunkt (labelLat/Lng aus
+  // plz-region.geojson) in einem gespeicherten Gebiet liegt. Spiegelt damit
+  // immer den aktuell gespeicherten Stand der Einsatzgebiete wider.
+  let plzGeoCache = null;
+  async function getPlzGeo() {
+    if (!plzGeoCache) {
+      const r = await fetch(`${API_BASE}/data/plz-region.geojson`);
+      if (!r.ok) throw new Error('PLZ-Daten HTTP ' + r.status);
+      plzGeoCache = await r.json();
+    }
+    return plzGeoCache;
+  }
+
+  // Ray-Casting Point-in-Polygon (Polygon/MultiPolygon inkl. Löcher)
+  function pipRing(x, y, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function pipPoly(x, y, rings) {
+    if (!rings.length || !pipRing(x, y, rings[0])) return false;
+    for (let k = 1; k < rings.length; k++) if (pipRing(x, y, rings[k])) return false; // Loch
+    return true;
+  }
+  function pipGeom(x, y, g) {
+    if (!g) return false;
+    if (g.type === 'Polygon') return pipPoly(x, y, g.coordinates);
+    if (g.type === 'MultiPolygon') return g.coordinates.some(p => pipPoly(x, y, p));
+    return false;
+  }
+
+  async function downloadCoveredPlz() {
+    const btn = document.getElementById('plzDownload');
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Berechne…';
+    try {
+      await aeLoadGeo();
+      const plz = await getPlzGeo();
+
+      // Gespeicherte Gebiete + zugehöriger Kalendername (wie auf der Karte gezeichnet)
+      const areas = (ae.geo.features || []).map(f => {
+        const calId = Number(f.properties && f.properties.etermin_calendar_id);
+        const cal = state.calendars.find(c => Number(c.id) === calId);
+        return { geom: f.geometry, name: (cal && cal.name) || (f.properties && f.properties.name) || 'Gebiet' };
+      }).filter(a => a.geom);
+      if (!areas.length) { toast('Keine gespeicherten Gebiete gefunden.', true); return; }
+
+      const coverage = new Map(); // plz -> Set(Gebietsnamen)
+      (plz.features || []).forEach(f => {
+        const p = f.properties || {};
+        const lat = p.labelLat, lng = p.labelLng;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        areas.forEach(a => {
+          if (pipGeom(lng, lat, a.geom)) {
+            if (!coverage.has(p.plz)) coverage.set(p.plz, new Set());
+            coverage.get(p.plz).add(a.name);
+          }
+        });
+      });
+
+      const rows = [...coverage.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      if (!rows.length) { toast('Keine PLZ im Gebiet gefunden. Liegt das Gebiet im Großraum Hamburg?', true); return; }
+
+      const esc = s => /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      const csv = '﻿' + 'PLZ;Gebiete\n' +
+        rows.map(([plz, set]) => esc(String(plz)) + ';' + esc([...set].sort().join(', '))).join('\n') + '\n';
+
+      const today = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `radblitz-plz-${today}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast(`${rows.length} abgedeckte PLZ exportiert.`);
+    } catch (err) {
+      toast('PLZ-Export Fehler: ' + err.message, true);
+    } finally {
+      btn.disabled = false; btn.textContent = orig;
+    }
+  }
+  document.getElementById('plzDownload').addEventListener('click', downloadCoveredPlz);
+
   loadCalendars()
-    .then(() => autoLoadShapes())
+    .then(() => renderSavedAreas(true))
     .catch(err => {
       document.getElementById('list').textContent = 'Fehler beim Laden: ' + err.message;
     });

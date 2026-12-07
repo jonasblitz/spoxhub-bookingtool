@@ -10,7 +10,9 @@ router.get('/', (req, res) => {
     // Supabase Public-Werte fürs Browser-Auth (Magic Link + OAuth). Anon-Key
     // ist absichtlich öffentlich — RLS-Policies regeln die Datenzugriffe.
     supabaseUrl:    process.env.SUPABASE_URL || '',
-    supabaseAnonKey: process.env.SUPABASE_ANON_KEY || ''
+    supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+    // Umgebung: 'dev' zeigt ein sichtbares DEV-Badge (Verwechslungsschutz).
+    appEnv: process.env.APP_ENV || 'prod'
   });
 });
 
