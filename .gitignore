@@ -37,3 +37,19 @@ __staging__/
 # ─── Logs ──────────────────────────────────────────────────────────────────
 *.log
 logs/
+
+# ─── Server-Laufzeit / Sicherungen (Refs #6) ───────────────────────────────
+_backup*/
+backup*/
+.backup*/
+*.bak*
+data/reminders-sent.json
+data/incidents.jsonl
+*.sqlite
+# Generierte Auswertungen (Geschäftszahlen, nicht ins öffentliche Repo)
+scripts/analytics/auftraege.csv
+scripts/analytics/sharepic_data.json
+scripts/analytics/analysis.html
+public/analyse-*.html
+public/sp-*/
+scripts/zonen/out/.drivetimes-cache.json
