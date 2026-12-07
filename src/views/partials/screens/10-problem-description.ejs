@@ -33,6 +33,21 @@
     </div>
   </div>
 
+  <% if (typeof appEnv !== 'undefined' && appEnv === 'dev') { %>
+  <!-- DEV-only: KI-Debug-Panel. Zeigt die Analyse-Antwort + Latenz sofort an,
+       ohne im Flow weiterzuschalten — zum Durchprobieren von Kommentaren. -->
+  <div class="ai-debug" style="margin-top:1.25rem;border:1px dashed #f59e0b;border-radius:10px;padding:12px 14px;background:rgba(245,158,11,0.07);font-size:14px;">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+      <strong style="color:#b45309;">🔍 KI-Debug (nur DEV)</strong>
+      <button type="button" onclick="runProblemAnalysisDebug()"
+              style="margin-left:auto;padding:6px 14px;font-size:13px;font-weight:600;border-radius:8px;border:1px solid #f59e0b;background:#f59e0b;color:#fff;cursor:pointer;">
+        Analyse testen
+      </button>
+    </div>
+    <div id="ai-debug-output" style="white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.5;color:#374151;">Text oben eingeben und „Analyse testen“ klicken.</div>
+  </div>
+  <% } %>
+
   <div class="screen-footer">
     <div class="screen-footer__inner">
       <button type="button" class="btn-cta" onclick="flowNext()">Weiter</button>

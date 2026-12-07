@@ -183,7 +183,6 @@
     <h1>Einsatzradien</h1>
     <div class="sub">Fahrzeuge aus Airtable · Karte rechts zeigt Reichweite</div>
     <label class="plz-toggle"><input type="checkbox" id="plzToggle"> PLZ-Grenzen anzeigen</label>
-    <button id="plzDownload" class="sync-btn" type="button" style="width:100%;margin:0 0 12px;">⬇︎ Abgedeckte PLZ als CSV</button>
     <div id="list" class="empty">Lade Kalender…</div>
 
     <div class="section-head">
@@ -891,7 +890,8 @@
       if (!plzLayer) {
         toast('Lade PLZ-Grenzen…');
         try {
-          const gj = await getPlzGeo();
+          const r = await fetch(`${API_BASE}/data/plz-region.geojson`);
+          const gj = await r.json();
           plzLayer = L.geoJSON(gj, {
             style: { color:'#6b7280', weight:1, opacity:.6, fill:false },
             onEachFeature: (f, lyr) => lyr.bindTooltip('PLZ ' + f.properties.plz, { sticky:true })
@@ -905,93 +905,6 @@
       map.removeLayer(plzLayer);
     }
   });
-
-  // ─── Abgedeckte PLZ als CSV exportieren ─────────────────────────────────────
-  // PLZ gilt als abgedeckt, wenn ihr Repräsentativpunkt (labelLat/Lng aus
-  // plz-region.geojson) in einem gespeicherten Gebiet liegt. Spiegelt damit
-  // immer den aktuell gespeicherten Stand der Einsatzgebiete wider.
-  let plzGeoCache = null;
-  async function getPlzGeo() {
-    if (!plzGeoCache) {
-      const r = await fetch(`${API_BASE}/data/plz-region.geojson`);
-      if (!r.ok) throw new Error('PLZ-Daten HTTP ' + r.status);
-      plzGeoCache = await r.json();
-    }
-    return plzGeoCache;
-  }
-
-  // Ray-Casting Point-in-Polygon (Polygon/MultiPolygon inkl. Löcher)
-  function pipRing(x, y, ring) {
-    let inside = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
-      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
-    }
-    return inside;
-  }
-  function pipPoly(x, y, rings) {
-    if (!rings.length || !pipRing(x, y, rings[0])) return false;
-    for (let k = 1; k < rings.length; k++) if (pipRing(x, y, rings[k])) return false; // Loch
-    return true;
-  }
-  function pipGeom(x, y, g) {
-    if (!g) return false;
-    if (g.type === 'Polygon') return pipPoly(x, y, g.coordinates);
-    if (g.type === 'MultiPolygon') return g.coordinates.some(p => pipPoly(x, y, p));
-    return false;
-  }
-
-  async function downloadCoveredPlz() {
-    const btn = document.getElementById('plzDownload');
-    const orig = btn.textContent;
-    btn.disabled = true; btn.textContent = 'Berechne…';
-    try {
-      await aeLoadGeo();
-      const plz = await getPlzGeo();
-
-      // Gespeicherte Gebiete + zugehöriger Kalendername (wie auf der Karte gezeichnet)
-      const areas = (ae.geo.features || []).map(f => {
-        const calId = Number(f.properties && f.properties.etermin_calendar_id);
-        const cal = state.calendars.find(c => Number(c.id) === calId);
-        return { geom: f.geometry, name: (cal && cal.name) || (f.properties && f.properties.name) || 'Gebiet' };
-      }).filter(a => a.geom);
-      if (!areas.length) { toast('Keine gespeicherten Gebiete gefunden.', true); return; }
-
-      const coverage = new Map(); // plz -> Set(Gebietsnamen)
-      (plz.features || []).forEach(f => {
-        const p = f.properties || {};
-        const lat = p.labelLat, lng = p.labelLng;
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-        areas.forEach(a => {
-          if (pipGeom(lng, lat, a.geom)) {
-            if (!coverage.has(p.plz)) coverage.set(p.plz, new Set());
-            coverage.get(p.plz).add(a.name);
-          }
-        });
-      });
-
-      const rows = [...coverage.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-      if (!rows.length) { toast('Keine PLZ im Gebiet gefunden. Liegt das Gebiet im Großraum Hamburg?', true); return; }
-
-      const esc = s => /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-      const csv = '﻿' + 'PLZ;Gebiete\n' +
-        rows.map(([plz, set]) => esc(String(plz)) + ';' + esc([...set].sort().join(', '))).join('\n') + '\n';
-
-      const today = new Date().toISOString().slice(0, 10);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `radblitz-plz-${today}.csv`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      toast(`${rows.length} abgedeckte PLZ exportiert.`);
-    } catch (err) {
-      toast('PLZ-Export Fehler: ' + err.message, true);
-    } finally {
-      btn.disabled = false; btn.textContent = orig;
-    }
-  }
-  document.getElementById('plzDownload').addEventListener('click', downloadCoveredPlz);
 
   loadCalendars()
     .then(() => renderSavedAreas(true))

@@ -74,14 +74,18 @@ const FLOW_SCREENS = [
     show: () => BookingState.get('inspektionAddRepair') === true,
     validate: () => BookingState.get('needMore') != null || 'Bitte triff eine Auswahl.' },
 
-  // Termin-Wahl wandert nach vorn — der gewählte Slot wird in eTermin als
-  // Reservierung mit appattrib=0 / sync=0 angelegt und beim Booking-Confirm
-  // mit den finalen Daten geupdated.
+  // Problembeschreibung steht VOR der Terminwahl: beim Verlassen läuft die
+  // KI-Analyse (beforeLeave) und schätzt eine Zusatzzeit, die dann in die
+  // angebotenen Slots einfließt (mehr geblockte Zeit im Kalender).
+  { id: 'problem-description', /* optional — Skip immer erlaubt */
+    beforeLeave: () => window.runProblemAnalysis?.() },
+
+  // Termin-Wahl: der gewählte Slot wird in eTermin als Reservierung mit
+  // appattrib=0 / sync=0 angelegt und beim Booking-Confirm mit den finalen
+  // Daten geupdated.
   { id: 'slot-select',
     onEnter: () => window.onEnterSlotSelect?.(),
     validate: () => !!BookingState.get('selectedSlot') || 'Bitte wähle einen Termin.' },
-
-  { id: 'problem-description' /* optional — Skip immer erlaubt */ },
 
   // Phase 3 — Dein Rad (kombinierter Screen: Marke + Modell + Rahmennummer, alles optional)
   { id: 'bike-brand',
@@ -212,6 +216,18 @@ function flowNext(opts = {}) {
       flowFlashError(typeof result === 'string' ? result : 'Bitte fülle die Felder korrekt aus.');
       return false;
     }
+  }
+
+  // Async Pre-Leave-Hook (z.B. KI-Analyse): läuft NACH der Validierung und VOR
+  // dem Advance. Der Hook zeigt seinen eigenen Ladezustand; danach wird flowNext
+  // erneut aufgerufen (jetzt mit _afterBeforeLeave, damit er nicht doppelt läuft).
+  // Fail-soft: selbst wenn der Hook wirft, schalten wir weiter.
+  if (typeof screen?.beforeLeave === 'function' && !opts._afterBeforeLeave) {
+    Promise.resolve()
+      .then(() => screen.beforeLeave())
+      .catch(e => console.error('beforeLeave error', e))
+      .then(() => flowNext({ ...opts, _afterBeforeLeave: true }));
+    return true;
   }
 
   // find next visible screen

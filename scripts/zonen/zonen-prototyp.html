@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PLZ-Fahrzeit-Zonen — Prototyp</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; background: #0f1115; color: #e7e9ee;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    #map { position: absolute; inset: 0; }
+    .panel { position: absolute; z-index: 1000; background: rgba(20,23,30,.92);
+      border: 1px solid #2a2f3a; border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+    #info { top: 12px; left: 12px; max-width: 280px; }
+    #info h1 { margin: 0 0 6px; font-size: 15px; }
+    #info .muted { color: #9aa2b1; }
+    #legend { bottom: 20px; left: 12px; }
+    #legend .bar { height: 12px; width: 220px; border-radius: 6px; margin: 6px 0 4px;
+      background: linear-gradient(90deg,
+        hsl(120 70% 45%), hsl(90 70% 45%), hsl(60 75% 50%), hsl(30 80% 50%), hsl(0 75% 50%)); }
+    #legend .scale { display: flex; justify-content: space-between; width: 220px; color: #9aa2b1; }
+    .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px;
+      vertical-align: -1px; margin-right: 5px; }
+    .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; }
+    code { background: #1b1f29; padding: 2px 6px; border-radius: 5px; }
+    .leaflet-popup-content { color: #111; }
+    /* PLZ-Beschriftung im Polygon */
+    .plz-label { background: rgba(255,255,255,.8); border: 0; box-shadow: none;
+      padding: 0 3px; font-size: 10px; line-height: 1.05; color: #111; text-align: center;
+      border-radius: 3px; white-space: nowrap; font-weight: 500; }
+    .plz-label::before { display: none !important; }
+    .hide-labels .leaflet-tooltip-pane { display: none; } /* Labels erst ab Zoom-Stufe einblenden */
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div id="info" class="panel">
+    <h1>PLZ-Fahrzeit-Zonen</h1>
+    <div id="info-body" class="muted">lade…</div>
+  </div>
+
+  <div id="legend" class="panel" style="display:none">
+    <div><strong>Zonen</strong></div>
+    <div style="margin-top:6px"><span class="swatch" style="background:#33a02c"></span>Grün — Stadtgebiet Hamburg</div>
+    <div><span class="swatch" style="background:#f5c518"></span>Gelb — ≤ 60 Min</div>
+    <div><span class="swatch" style="background:#ff8c1a"></span>Orange — ≤ 90 Min</div>
+    <div><span class="swatch" style="background:#e11d1d"></span>Rot — &gt; 90 Min</div>
+    <div><span class="swatch" style="background:#6b7280"></span>grau — keine Route</div>
+    <div class="muted" style="margin-top:6px">PLZ · Zeit · Einwohner ab Zoom-Stufe 10</div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="out/zonen-daten.js"></script>
+  <script src="out/zonen-flaechen.js"></script>
+  <script>
+    const Z = window.ZONEN;
+    const F = window.PLZ_FLAECHEN;
+    const MAX_MIN = 120;        // Skalen-Obergrenze für die Einfärbung
+    const LABEL_MIN_ZOOM = 10;  // ab hier PLZ/Zeit-Labels einblenden
+
+    if (!Z || !Array.isArray(Z.plz)) {
+      document.body.innerHTML =
+        '<div class="empty"><div><h1>Noch keine Daten</h1>' +
+        '<p class="muted">Bitte zuerst die Generatoren ausführen:</p>' +
+        '<p><code>node scripts/zonen/build-plz-fahrzeiten.js</code><br>' +
+        '<code>node scripts/zonen/build-plz-flaechen.js</code></p></div></div>';
+    } else {
+      const ZONE_COLORS = { gruen: '#33a02c', gelb: '#f5c518', orange: '#ff8c1a', rot: '#e11d1d' };
+      const ZONE_NAMES = { gruen: 'Stadtgebiet Hamburg', gelb: '≤ 60 Min', orange: '≤ 90 Min', rot: '> 90 Min' };
+      const fillFor = (p) => ZONE_COLORS[p.zone] || '#6b7280';   // ohne Zone → grau
+      const hasEinw = (p) => Number.isFinite(p.einwohner);
+      function labelText(p) {
+        const l2 = p.bereitsAbgedeckt ? 'Gebiet'
+          : (Number.isFinite(p.driveMinutes) ? p.driveMinutes + ' min' : '—');
+        const l3 = hasEinw(p) ? `<br>${p.einwohner.toLocaleString('de-DE')} Ew.` : '';
+        return `<b>${p.plz}</b><br>${l2}${l3}`;
+      }
+      function popupText(p) {
+        const zoneLine = p.zone
+          ? `Zone: <b style="color:${ZONE_COLORS[p.zone]}">${ZONE_NAMES[p.zone]}</b><br>` : '';
+        const status = Number.isFinite(p.driveMinutes) ? `Ø-Fahrzeit: <b>${p.driveMinutes} Min</b>` : 'keine Route';
+        return `<strong>${p.plz}${p.ort ? ' ' + p.ort : ''}</strong><br>${zoneLine}${status}` +
+          (hasEinw(p) ? `<br>Einwohner: ${p.einwohner.toLocaleString('de-DE')}` : '') +
+          `<br><span style="color:#555">Luftlinie ${p.distanceKm} km${p.within20km ? ' · 20-km-Ring' : ''}</span>`;
+      }
+
+      const w = Z.werkstatt;
+      const map = L.map('map').setView([w.lat, w.lng], 9);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap', maxZoom: 19
+      }).addTo(map);
+
+      // PLZ-Flächen
+      L.geoJSON(F, {
+        style: (feat) => {
+          const p = feat.properties;
+          return { color: '#1f2937', weight: 0.6, opacity: 0.85,
+            fillColor: fillFor(p), fillOpacity: p.bereitsAbgedeckt ? 0.5 : 0.72 };
+        },
+        onEachFeature: (feat, lyr) => {
+          const p = feat.properties;
+          lyr.bindTooltip(labelText(p), { permanent: true, direction: 'center', className: 'plz-label' });
+          lyr.bindPopup(popupText(p));
+        }
+      }).addTo(map);
+
+      // Fallback-Marker für PLZ ohne Polygon
+      const havePoly = new Set((F ? F.features : []).map((f) => f.properties.plz));
+      for (const p of Z.plz) {
+        if (havePoly.has(p.plz)) continue;
+        L.circleMarker([p.lat, p.lng], { radius: 5, fillColor: fillFor(p),
+          fillOpacity: 0.85, color: '#111', weight: 1 }).addTo(map).bindPopup(popupText(p));
+      }
+
+      // Radien + Werkstatt
+      const outer = L.circle([w.lat, w.lng], { radius: (Z.radii?.outerKm || 125) * 1000,
+        color: '#111827', weight: 1.5, dashArray: '6 6', fill: false }).addTo(map);
+      L.circle([w.lat, w.lng], { radius: (Z.radii?.innerKm || 20) * 1000,
+        color: '#111827', weight: 1.5, dashArray: '4 4', fill: false }).addTo(map);
+      L.marker([w.lat, w.lng]).addTo(map).bindPopup(`<strong>Werkstatt</strong><br>${w.label}`);
+      map.fitBounds(outer.getBounds(), { padding: [20, 20] });
+      // Frisch geöffnetes Pane bekommt seine Größe evtl. verzögert → nach dem
+      // Layout neu einpassen, sonst startet die Karte auf Straßenebene.
+      const refit = () => { map.invalidateSize(); map.fitBounds(outer.getBounds(), { padding: [20, 20] }); };
+      setTimeout(refit, 250);
+      window.addEventListener('resize', () => map.invalidateSize());
+
+      // Labels zoomabhängig ein-/ausblenden
+      function updateLabels() {
+        map.getContainer().classList.toggle('hide-labels', map.getZoom() < LABEL_MIN_ZOOM);
+      }
+      map.on('zoomend', updateLabels); updateLabels();
+
+      // Legende + Info — Zonen-Verteilung aus den Flächen
+      const zTally = { gruen: 0, gelb: 0, orange: 0, rot: 0, keine: 0 };
+      let einwGes = 0;
+      (F ? F.features : []).forEach((f) => {
+        const p = f.properties; zTally[p.zone || 'keine']++; einwGes += p.einwohner || 0;
+      });
+      document.getElementById('legend').style.display = '';
+      document.getElementById('info-body').innerHTML =
+        `${Z.plz.length} PLZ im ${Z.radii?.outerKm || 125}-km-Umkreis<br>` +
+        `<span class="muted">Zonen: ` +
+        `<b style="color:#33a02c">${zTally.gruen}</b> grün · ` +
+        `<b style="color:#f5c518">${zTally.gelb}</b> gelb · ` +
+        `<b style="color:#ff8c1a">${zTally.orange}</b> orange · ` +
+        `<b style="color:#e11d1d">${zTally.rot}</b> rot` +
+        (zTally.keine ? ` · ${zTally.keine} grau` : '') + `</span><br>` +
+        `<span class="muted">${einwGes.toLocaleString('de-DE')} Einwohner erfasst · Stand ${new Date(Z.generatedAt).toLocaleDateString('de-DE')}</span>`;
+    }
+  </script>
+</body>
+</html>

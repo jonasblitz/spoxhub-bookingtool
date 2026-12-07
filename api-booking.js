@@ -1,0 +1,663 @@
+const express = require('express');
+const router = express.Router();
+const etermin = require('../lib/etermin');
+const analytics = require('../lib/analytics');
+const paypal = require('../lib/paypal');
+const voucher = require('./api-voucher');
+const autoPause = require('../lib/auto-pause');
+const config = require('../lib/config');
+const reservations = require('../lib/reservations');
+const webhook = require('../lib/webhook');
+const superchat = require('../lib/superchat');
+const mailer = require('../lib/mailer');
+const aiSuggest = require('../lib/ai-suggest');
+const bookingCore = require('../lib/booking-core');
+const {
+  pickLeastBusyWorkshopCalendar,
+  pickLeastBusyFromSet,
+  getDefaultCalendarId,
+  persistBookingToAirtable,
+  buildEterminNotes,
+  buildAppointmentLocation
+} = bookingCore;
+
+/**
+ * eTermin booking failed *after* PayPal capture: refund the deposit and log
+ * the failed booking to Airtable so we don't lose the customer's data.
+ * Always returns a recovery summary; never throws.
+ */
+// Refund-Once-Guard: verhindert doppelte Erstattung, wenn dieselbe Order sowohl
+// über den Capture-Handler als auch über den Client-/confirm-Fallback fehlschlägt.
+const _refundedCaptures = new Set();
+// Log-Once-Guard: verhindert eine doppelte FailedBookings-Zeile pro Zahlung,
+// falls das Failure-Handling doch von zwei Pfaden angestoßen wird.
+const _loggedFailures = new Set();
+
+/**
+ * KI-Analyse der Problembeschreibung (Feature 6). Wird einmalig aufgerufen,
+ * wenn der Kunde den Problem-Screen verlässt — VOR der Terminwahl, damit die
+ * geschätzte Extra-Zeit in die angebotenen Slots einfließt.
+ *
+ * FAIL-SOFT: antwortet IMMER 200. Bei Fehler/Timeout/fehlendem Key kommt
+ * { extraMinutes: 0 } zurück → Buchung läuft ohne KI-Zuschlag normal weiter.
+ */
+router.post('/analyze-problem', async (req, res) => {
+  const { problemDescription, vehicleType, bike, selectedServices } = req.body || {};
+  try {
+    const r = await aiSuggest.analyzeProblem({ problemDescription, vehicleType, bike, selectedServices });
+    if (!r || r.ok !== true) {
+      return res.json({ ok: false, extraMinutes: 0, reason: r?.reason || r?.error || 'unavailable' });
+    }
+    return res.json({
+      ok: true,
+      extraMinutes: r.extraMinutes,
+      analysis: {
+        werkstattNotiz: r.werkstattNotiz,
+        vermuteteLeistungen: r.vermuteteLeistungen
+      }
+    });
+  } catch (err) {
+    console.warn('[booking] analyze-problem failed:', err.message);
+    return res.json({ ok: false, extraMinutes: 0, reason: err.message });
+  }
+});
+
+async function handleBookingFailureAfterPayment(state, errorMessage) {
+  const captureId = state?.payment?.captureId;
+  const orderId   = state?.payment?.orderId;
+  const method    = state?.payment?.method;
+  let refund = { status: 'skipped' };
+
+  // Voucher bookings never charged money — nothing to refund, just log.
+  if (method === 'voucher') {
+    refund = { status: 'skipped', reason: 'voucher (no charge)' };
+  } else if (captureId && _refundedCaptures.has(captureId)) {
+    // Schon erstattet (z.B. Capture-Handler war zuerst dran) — nicht doppelt.
+    refund = { status: 'refunded', alreadyRefunded: true };
+  } else if (captureId) {
+    try {
+      const refundRes = await paypal.refundCapture(captureId, {
+        reason: 'Buchung konnte nicht erstellt werden — Anzahlung erstattet.',
+        invoiceId: orderId || undefined
+      });
+      refund = {
+        status: 'refunded',
+        refundId: refundRes?.id || null,
+        amount: refundRes?.amount?.value || null
+      };
+      _refundedCaptures.add(captureId);
+      console.log('[booking-failure] auto-refund OK:', { captureId, refundId: refund.refundId });
+    } catch (err) {
+      refund = { status: 'failed', error: err.message };
+      console.error('[booking-failure] auto-refund FAILED:', { captureId, error: err.message });
+    }
+  } else {
+    console.warn('[booking-failure] no PayPal captureId — refund skipped');
+  }
+
+  // Log to Airtable (best-effort, never block) — aber nur EINMAL pro Zahlung.
+  const logKey = captureId || orderId || (method === 'voucher' && state?.payment?.code)
+    ? `${captureId || orderId || state?.payment?.code}`
+    : null;
+  if (logKey && _loggedFailures.has(logKey)) {
+    console.log('[booking-failure] already logged, skipping duplicate row:', logKey);
+  } else {
+    if (logKey) _loggedFailures.add(logKey);
+    try {
+      await analytics.createFailedBooking({ state, errorMessage, refund });
+    } catch (e) {
+      console.error('[booking-failure] failed-bookings log error:', e.message);
+    }
+  }
+
+  return refund;
+}
+
+// Build the public base URL for /uploads/ links (Airtable attachments, eTermin
+// notes). Prefers PUBLIC_BASE_URL env; falls back to the request host.
+function publicBaseFromReq(req) {
+  return (process.env.PUBLIC_BASE_URL
+    || `${req.protocol}://${req.get('host')}${(req.baseUrl || '').replace(/\/api.*$/, '')}`
+  ).replace(/\/$/, '');
+}
+
+// Slot ist nach erfolgter Anzahlung weg → wenn bezahlt, Anzahlung automatisch
+// erstatten (der Kunde bekommt keinen Termin, also darf kein Geld einbehalten
+// werden). Für Voucher/Gratis-Buchungen nur die 409-Meldung.
+async function refundAwareSlotGone(state, baseMsg) {
+  const p = state.payment || {};
+  const paid = p.method !== 'voucher' && !!p.captureId;
+  if (!paid) return { httpCode: 409, body: { success: false, error: baseMsg } };
+
+  const refund = await handleBookingFailureAfterPayment(state, 'Slot nach Anzahlung nicht mehr frei');
+  let msg = baseMsg;
+  if (refund.status === 'refunded') {
+    msg = baseMsg + ' Deine Anzahlung wurde automatisch zurückerstattet — sie sollte in 1–3 Werktagen zurück auf deinem PayPal-Konto sein.';
+  } else if (refund.status === 'failed') {
+    msg = baseMsg + ' Wir konnten deine Anzahlung nicht automatisch erstatten und haben deinen Vorgang notiert — wir melden uns innerhalb eines Werktags telefonisch bei dir.';
+  }
+  return { httpCode: 409, body: { success: false, error: msg, refundStatus: refund.status } };
+}
+
+// ─── Idempotente Buchungs-Finalisierung ────────────────────────────────────
+// Die eigentliche Buchung (eTermin-Termin + Airtable + Webhook) passiert genau
+// EINMAL pro PayPal-Order bzw. Gutscheincode — egal ob sie serverseitig direkt
+// nach dem PayPal-Capture (siehe api-paypal.js) oder über den Client-`/confirm`-
+// Call ausgelöst wird. Das schützt gegen den iOS-Safari-Fall „Anzahlung
+// eingezogen, aber Termin nicht erstellt" (Client-Tab stirbt nach dem Capture):
+// der Capture-Handler bucht selbst zu Ende, und ein späterer /confirm bekommt
+// nur noch das gecachte Ergebnis zurück — kein Doppel-Termin.
+const _finalizedBookings = new Map(); // idemKey → Promise<{ httpCode, body }>
+
+function bookingIdempotencyKey(state) {
+  const p = state && state.payment ? state.payment : {};
+  if (p.orderId) return 'order:' + p.orderId;
+  if (p.method === 'voucher' && p.code) return 'voucher:' + String(p.code).toUpperCase();
+  return null; // Mock/kein Payment — keine Dedup nötig
+}
+
+async function finalizeBookingIdempotent(state, opts) {
+  const key = bookingIdempotencyKey(state);
+  if (key && _finalizedBookings.has(key)) return _finalizedBookings.get(key);
+
+  const promise = (async () => {
+    const result = await finalizeBooking(state, opts);
+    if (key) {
+      const success  = result.httpCode === 200 && result.body && result.body.success;
+      // Erstattete Slot-weg-409 ist ebenfalls terminal: die Anzahlung ist zurück,
+      // ein Client-Fallback-/confirm soll NICHT erneut buchen/erstatten, sondern
+      // dieselbe Meldung bekommen.
+      const refunded = result.body && result.body.refundStatus === 'refunded';
+      if (success || refunded) {
+        const t = setTimeout(() => _finalizedBookings.delete(key), 10 * 60 * 1000);
+        if (t.unref) t.unref();
+      } else {
+        _finalizedBookings.delete(key); // nicht-terminaler Fehler → Retry erlauben
+      }
+    }
+    return result;
+  })();
+
+  if (key) _finalizedBookings.set(key, promise);
+  return promise;
+}
+
+/**
+ * Kernlogik einer Buchung — validiert, legt den eTermin-Termin an, persistiert
+ * nach Airtable, feuert den n8n-Webhook. Gibt statt res.* ein { httpCode, body }
+ * zurück, damit sowohl der /confirm-Endpoint als auch der PayPal-Capture-Handler
+ * sie aufrufen können.
+ *
+ * @param {object} state — BookingState-Snapshot
+ * @param {{ publicBase: string }} opts
+ * @returns {Promise<{ httpCode: number, body: object }>}
+ */
+async function finalizeBooking(state, { publicBase } = {}) {
+  // Server-side validation
+  if (!state.selectedSlot) {
+    return { httpCode: 400, body: { success: false, error: 'Kein Termin gewählt' } };
+  }
+
+  if (!state.selectedServices || state.selectedServices.length === 0) {
+    return { httpCode: 400, body: { success: false, error: 'Keine Leistungen gewählt' } };
+  }
+
+  // Aufbau-Termine sind ausschließlich in der Werkstatt möglich.
+  if (state.serviceType === 'aufbau' && state.locationType !== 'werkstatt') {
+    return { httpCode: 400, body: {
+      success: false,
+      error: 'Aufbau-Termine sind nur in der Werkstatt möglich.'
+    } };
+  }
+
+  const c = state.customer || {};
+  if (!c.vorname || !c.name || !c.email || !c.mobil) {
+    return { httpCode: 400, body: { success: false, error: 'Kundendaten unvollständig' } };
+  }
+
+  // Fahrradmarke ist optional (User kann ohne Marke buchen).
+  const b = state.bike || {};
+
+  // Payment validation — either a real PayPal capture OR a valid voucher code.
+  // The voucher path skips PayPal entirely (no money flow), but still requires
+  // a server-side check so a manipulated frontend can't fake it.
+  const p = state.payment || {};
+  if (p.method === 'voucher') {
+    if (!voucher.isValidVoucher(p.code)) {
+      return res.status(400).json({ success: false, error: 'Gutscheincode ungültig.' });
+    }
+    // Normalize so downstream code (etermin appattrib, Airtable) treats it
+    // identically to a paid deposit. amount kommt aus Konfiguration.
+    const voucherAmount = await config.get('DepositAmountEUR', 20);
+    state.payment = {
+      method: 'voucher',
+      code: String(p.code).trim().toUpperCase(),
+      amount: voucherAmount,
+      status: 'completed'
+    };
+    state.depositPaid = true;
+  } else if (!p.captureId || p.status !== 'completed') {
+    return res.status(400).json({ success: false, error: 'Anzahlung fehlt oder nicht bestätigt.' });
+  }
+
+  // ─── Build structured notes ──────────────────────────────────────────────
+  const PUBLIC_BASE = publicBase;
+  let notes = buildEterminNotes(state, { publicBase: PUBLIC_BASE });
+
+  // DEV-Umgebung: eTermin-Termine deutlich als Testbuchung markieren, damit sie
+  // im echten Kalender sofort erkennbar und per cleanup-dev-appointments.js
+  // löschbar sind. Greift nur wenn APP_ENV=dev.
+  const IS_DEV = (process.env.APP_ENV || 'prod') === 'dev';
+  if (IS_DEV) {
+    notes = '⚠️ [DEV-TEST] Testbuchung aus der DEV-Umgebung — bitte löschen.\n\n' + notes;
+    if (!/^\[DEV-TEST\]/.test(String(c.vorname || ''))) {
+      c.vorname = `[DEV-TEST] ${c.vorname || ''}`.trim();
+    }
+  }
+
+  // Format start/end for eTermin: yyyy-mm-dd HH:MM
+  const slot = state.selectedSlot;
+  const startDateTime = `${slot.date} ${slot.start}`;
+  const endDateTime = `${slot.date} ${slot.end}`;
+
+  // Try eTermin booking
+  if (process.env.ETERMIN_PUBLIC_KEY && process.env.ETERMIN_PRIVATE_KEY) {
+    try {
+      // Build unique comma-separated list of eTermin service IDs
+      const eterminServiceIds = [
+        ...new Set((state.selectedServices || [])
+          .map(s => s.eterminId)
+          .filter(Boolean))
+      ];
+
+      // Service location: for mobile service, the customer address; otherwise empty
+      // (eTermin keeps the calendar's default location for werkstatt).
+      const appointmentLocation = buildAppointmentLocation(state);
+
+      // Kalender-Auflösung:
+      //   - Reservation hält schon den Slot → der calendarId der Memory-Reservation
+      //     ist autoritativ (state.reservation.id + state.reservation.slot.calendarId)
+      //   - sonst: slot.calendarId / slot.eligibleCalendarIds / Werkstatt-Default
+      const reservationId = state.reservation?.id;
+      const liveReservation = reservationId ? reservations.get(reservationId) : null;
+
+      let resolvedCalendarId = liveReservation?.calendarId
+        || state.reservation?.slot?.calendarId
+        || slot.calendarId;
+      if (!resolvedCalendarId && Array.isArray(slot.eligibleCalendarIds) && slot.eligibleCalendarIds.length > 0) {
+        const travelTimes = {};
+        const geo = state.geoResult?.eligible;
+        if (Array.isArray(geo)) {
+          for (const e of geo) {
+            if (e?.calendarId && Number.isFinite(e?.travelTimeMinutes)) {
+              travelTimes[e.calendarId] = e.travelTimeMinutes;
+            }
+          }
+        }
+        resolvedCalendarId = await pickLeastBusyFromSet(slot.date, slot.eligibleCalendarIds, { travelTimes });
+      }
+      if (!resolvedCalendarId) {
+        resolvedCalendarId = await pickLeastBusyWorkshopCalendar(slot.date);
+        if (!resolvedCalendarId) resolvedCalendarId = await getDefaultCalendarId();
+      }
+
+      // Reservation-Status prüfen: wenn der Client eine reservationId mitschickt,
+      // muss sie noch leben. Wenn sie abgelaufen ist, prüfen wir den Slot direkt
+      // gegen eTermin (großzügig — wenn frei, durchwinken; wenn belegt, 409).
+      if (reservationId && !liveReservation) {
+        try {
+          const duration = state.pricing?.estimatedDurationMinutes || 60;
+          const checkCalIds = Array.isArray(slot.eligibleCalendarIds) && slot.eligibleCalendarIds.length > 0
+            ? slot.eligibleCalendarIds
+            : [resolvedCalendarId];
+          const liveResults = await Promise.all(checkCalIds.map(id =>
+            etermin.getAvailableSlots(id, slot.date, duration, eterminServiceIds, { customerLocation: state.geoResult?.coords || null }).catch(() => [])
+          ));
+          const stillAvailable = liveResults.some(slots => slots.some(s => s.start === slot.start));
+          if (!stillAvailable) {
+            return await refundAwareSlotGone(state, 'Deine Reservierung ist abgelaufen und der Slot wurde inzwischen vergeben. Bitte wähle einen anderen Termin.');
+          }
+          console.log(`[booking] reservation ${reservationId} expired, but slot is still free — confirming anyway`);
+        } catch (e) {
+          console.warn('[booking] post-expire revalidation failed:', e.message);
+        }
+      }
+
+      // Re-validate slot still available — auch wenn KEINE reservationId mitgeschickt
+      // wurde (Legacy-Pfad oder voucher-direct). Wenn Reservation lebt, ist der
+      // Slot für andere geblockt, dieser Check kann übersprungen werden.
+      if (!liveReservation) {
+        try {
+          const duration = state.pricing?.estimatedDurationMinutes || 60;
+          const checkCalIds = Array.isArray(slot.eligibleCalendarIds) && slot.eligibleCalendarIds.length > 0
+            ? slot.eligibleCalendarIds
+            : [resolvedCalendarId];
+          const liveResults = await Promise.all(checkCalIds.map(id =>
+            etermin.getAvailableSlots(id, slot.date, duration, eterminServiceIds, { customerLocation: state.geoResult?.coords || null }).catch(() => [])
+          ));
+          const stillAvailable = liveResults.some(slots => slots.some(s => s.start === slot.start));
+          if (!stillAvailable) {
+            return await refundAwareSlotGone(state, 'Dieser Termin wurde leider gerade gebucht. Bitte wähle einen anderen.');
+          }
+        } catch (e) {
+          console.warn('[booking] re-validation skipped:', e.message);
+        }
+      }
+
+      // Erstellt den eTermin-Kundentermin frisch via POST. Kein PUT mehr —
+      // damit verschwindet auch der frühere PUT-„Felder werden auf default
+      // gesetzt"-Bug und der Verify-Read-Retry-Loop.
+      // eTermin-Eigenversand NUR aktiv lassen, wenn wir NICHT selbst mailen.
+      // Sobald der Mailer konfiguriert ist (SMTP-Config aus Supabase/Vault), verschickt
+      // eTermin keine Bestätigung mehr → keine Doppel-Mail, wir übernehmen sie.
+      const ownMail = await mailer.canSend().catch(() => false);
+      const result = await etermin.createAppointment({
+        calendarId: resolvedCalendarId,
+        start: startDateTime, end: endDateTime,
+        customer: c, services: eterminServiceIds, notes,
+        agbAccepted:        !!state.agbAccepted,
+        privacyAccepted:    !!state.privacyAccepted,
+        newsletter:         !!state.newsletterOptIn,
+        feedbackPermission: !!state.feedbackOptIn,
+        bike:               state.bike || {},
+        payment:            state.payment || null,
+        location:           appointmentLocation,
+        sendEmail:          !ownMail
+      });
+
+      // Memory-Reservierung freigeben — der eTermin-Termin ist jetzt der echte
+      // Slot-Blocker. Idempotent (auch wenn schon abgelaufen).
+      if (reservationId) reservations.release(reservationId);
+
+      // Kontakt in eTermin-Kontaktdatenbank sicherstellen — eTermin legt beim
+      // Termin-Anlegen KEINEN /contact-Eintrag an, sonst fehlen Neukunden im CRM.
+      // Fail-soft: blockiert die Buchung nicht.
+      etermin.ensureContact(c)
+        .then(r => { if (r.created) console.log(`[etermin] contact created for ${c.email} (cid=${r.cid})`); })
+        .catch(e => console.warn('[etermin] ensureContact failed:', e.message));
+
+      // I1: Kontakt → n8n-Webhook → Nextcloud-Adressbuch (`nc-contact-upsert`,
+      // CardDAV-Upsert + Merge, idempotent). Feuert bei JEDER Buchung — `telefon`
+      // ist der Schlüssel (Pflichtfeld) und Merge hält Adresse/Zweit-Mail aktuell.
+      // Adress-Slot immer komplett senden (Slot wird ganz ersetzt). Fail-soft.
+      if (c.mobil) {
+        const hasAltBilling = !!(c.rechnungStrasse || c.rechnungFirma);
+        webhook.postContactWebhook({
+          vorname:  c.vorname || '',
+          nachname: c.name    || '',
+          firma:    c.rechnungFirma || undefined,
+          telefon:  c.mobil,
+          email:    c.email || undefined,
+          ...(c.strasse || c.plz || c.ort
+            ? { zuhause: { strasse: c.strasse || '', plz: c.plz || '', ort: c.ort || '' } } : {}),
+          ...(hasAltBilling
+            ? { rechnung: { strasse: c.rechnungStrasse || '', plz: c.rechnungPlz || '', ort: c.rechnungOrt || '' } } : {})
+        }).catch(e => console.warn('[contact-webhook] async error:', e.message));
+      }
+
+      const eterminBookingId = result.ID || result.IID;
+
+      // Persist to Airtable (fail-soft; doesn't block response)
+      persistBookingToAirtable(state, eterminBookingId, { publicBase: PUBLIC_BASE }).catch(e => console.error('[analytics] async error:', e.message));
+
+      // Sync auto-pause for this calendar+date (fail-soft)
+      autoPause.syncAfterBooking(resolvedCalendarId, slot.date)
+        .catch(e => console.error('[auto-pause] async error:', e.message));
+
+      // n8n-Webhook mit derselben Payload wie eTermin (URL-encoded Felder als
+      // JSON-Map). Fail-soft, blockiert die Buchungsantwort nicht.
+      const paidAttrib = process.env.ETERMIN_PAID_APPATTRIB;
+      const isPaid = !!(state.payment && (state.payment.captureId || state.payment.status === 'completed' || state.payment.amount));
+      const hasAltBilling = !!(c.rechnungStrasse || c.rechnungFirma);
+      const billing = hasAltBilling
+        ? [c.rechnungFirma, c.rechnungStrasse, `${c.rechnungPlz || ''} ${c.rechnungOrt || ''}`.trim()].filter(Boolean).join(', ')
+        : [c.strasse, `${c.plz || ''} ${c.ort || ''}`.trim()].filter(Boolean).join(', ');
+      const webhookPayload = {
+        calendarid: String(resolvedCalendarId),
+        start: startDateTime,
+        end: endDateTime,
+        firstname: c.vorname || '',
+        lastname:  c.name    || '',
+        email:     c.email   || '',
+        phone:     c.mobil   || '',
+        street:    c.strasse || '',
+        zip:       c.plz     || '',
+        city:      c.ort     || '',
+        notes:     notes || '',
+        sendemail: '1',
+        manualconfirmed: '1',
+        sync: '1',
+        canceldeadline: '1440',
+        ...(appointmentLocation ? { location: appointmentLocation } : {}),
+        ...(eterminServiceIds.length ? { services: eterminServiceIds.join(',') } : {}),
+        ...(state.agbAccepted        ? { agbaccepted: '1' } : {}),
+        ...(state.privacyAccepted    ? { dataprivacyaccepted: '1' } : {}),
+        ...(state.newsletterOptIn    ? { newsletter: '1' } : {}),
+        ...(state.feedbackOptIn      ? { feedbackpermissionaccepted: '1' } : {}),
+        ...(state.bike?.marke        ? { additional1:  state.bike.marke }        : {}),
+        ...(state.bike?.modell       ? { additional2:  state.bike.modell }       : {}),
+        ...(state.bike?.rahmennummer ? { additional3:  state.bike.rahmennummer } : {}),
+        ...(state.bike?.leasing      ? { additional4:  state.bike.leasing }      : {}),
+        ...(state.bike?.leasingNr    ? { additional5:  state.bike.leasingNr }    : {}),
+        ...(billing                  ? { additional8:  billing }                 : {}),
+        ...(state.payment?.orderId   ? { additional9:  state.payment.orderId }   : {}),
+        ...(state.bike?.versicherung   ? { additional16: state.bike.versicherung }   : {}),
+        ...(state.bike?.versicherungNr ? { additional17: state.bike.versicherungNr } : {}),
+        ...(paidAttrib && isPaid     ? { appattrib: String(paidAttrib) }         : {}),
+        // Extras, die eTermin nicht im POST-Body hat, aber für n8n nützlich sind:
+        eterminBookingId: eterminBookingId || null,
+        eterminExternalId: result.ExternalID || null
+      };
+      webhook.postOrderWebhook(webhookPayload)
+        .catch(e => console.error('[webhook] async error:', e.message));
+
+      // Superchat (I2/I3): Kontakt per Telefon matchen/anlegen + Buchung als
+      // Notiz an eine Conversation hängen. Fail-soft — blockiert die Buchung nie.
+      superchat.syncBooking({
+        firstName: c.vorname,
+        lastName:  c.name,
+        email:     c.email,
+        phone:     c.mobil,
+        bikeBrand: state.bike?.marke,
+        bikeModel: state.bike?.modell,
+        street:    c.strasse,   // Home-Anschrift (Kundendaten), nicht Rechnungs-/Service-Ort
+        zip:       c.plz,
+        city:      c.ort,
+        noteContent: `📅 Neue Buchung über spoxhub.io/booking — Termin ${startDateTime}\n\n${notes || ''}`
+      }).catch(e => console.error('[superchat] async error:', e.message));
+
+      // I4: Newsletter-Anmeldung → n8n → CleverReach (Empfänger-Upsert). Nur bei
+      // aktivem Opt-in. `opt_in:false` → Double-Opt-in (CleverReach bestätigt erst).
+      // Fail-soft — blockiert die Buchung nie.
+      if (state.newsletterOptIn && c.email) {
+        webhook.postNewsletterWebhook({
+          email:    c.email,
+          vorname:  c.vorname || '',
+          nachname: c.name    || '',
+          anrede:   c.anrede  || '',
+          telefon:  c.mobil   || '',
+          opt_in:   false,
+          tags:     ['buchung']
+        }).catch(e => console.error('[newsletter-webhook] async error:', e.message));
+      }
+
+      // Eigene Bestätigungsmail (ersetzt eTermin-Versand). Fail-soft — blockiert
+      // die Buchung nie. In DEV geht sie nur an [DEV-TEST]-Buchungen raus.
+      if (ownMail) {
+        mailer.sendBookingConfirmation({
+          to:           c.email,
+          bookingId:    eterminBookingId,
+          salutation:   c.anrede,
+          firstName:    c.vorname,
+          lastName:     c.name,
+          start:        startDateTime,
+          end:          endDateTime,
+          locationType: state.locationType,
+          locationText: state.locationType === 'werkstatt'
+                          ? (process.env.WORKSHOP_ADDRESS || 'In unserer Werkstatt')
+                          : (appointmentLocation || state.address || ''),
+          services:     (state.pricing?.lineItems || state.selectedServices || [])
+                          .map(s => ({ name: s.name, price: s.price, quantity: s.quantity })),
+          total:        state.pricing?.total,
+          travelFee:    state.pricing?.travelFee,
+          depositAmount: state.payment?.amount,
+          vehicleLabel: state.vehicleType === 'ebike' ? 'E-Bike' : 'Cargobike',
+          bikeBrand:    state.bike?.marke,
+          bikeModel:    state.bike?.modell
+        }).catch(e => console.error('[mailer] confirmation async error:', e.message));
+      }
+
+      return { httpCode: 200, body: {
+        success: true,
+        bookingId: eterminBookingId || 'BK-' + Date.now().toString(36).toUpperCase(),
+        message: 'Buchung erfolgreich! Du erhältst in Kürze eine Bestätigung per E-Mail.'
+      } };
+    } catch (err) {
+      console.error('eTermin booking error:', err.message);
+
+      // Auto-refund + log failed booking to Airtable (never throws).
+      const refund = await handleBookingFailureAfterPayment(state, err.message);
+
+      // Tailor user message based on whether refund actually went through.
+      const baseMsg = 'Dein Termin konnte leider nicht erstellt werden';
+      let userError;
+      if (refund.status === 'refunded') {
+        userError = `${baseMsg}. Deine Anzahlung wurde automatisch zurückerstattet — sie sollte in 1–3 Werktagen auf deinem PayPal-Konto eingehen. Bitte versuche es noch einmal oder kontaktiere uns telefonisch.`;
+      } else if (refund.status === 'failed') {
+        userError = `${baseMsg}. Wir konnten deine Anzahlung nicht automatisch zurückerstatten und haben deinen Vorgang notiert — wir melden uns innerhalb eines Werktags telefonisch bei dir.`;
+      } else {
+        userError = `${baseMsg}. Bitte versuche es erneut oder kontaktiere uns telefonisch.`;
+      }
+
+      return { httpCode: 500, body: {
+        success: false,
+        error: userError,
+        refundStatus: refund.status
+      } };
+    }
+  }
+
+  // Fallback: Mock booking
+  console.log('Mock booking confirmed:', {
+    customer: `${c.vorname} ${c.name}`,
+    email: c.email,
+    bike: `${(state.bike || {}).marke} ${(state.bike || {}).modell}`,
+    slot: `${startDateTime} - ${endDateTime}`,
+    total: state.pricing?.total
+  });
+
+  // Persist to Airtable even in mock mode (useful for testing)
+  persistBookingToAirtable(state, null, { publicBase }).catch(e => console.error('[analytics] async error:', e.message));
+
+  return { httpCode: 200, body: {
+    success: true,
+    bookingId: 'BK-' + Date.now().toString(36).toUpperCase(),
+    message: 'Buchung erfolgreich! Du erhältst in Kürze eine Bestätigung per E-Mail.'
+  } };
+}
+
+// ─── POST /api/booking/confirm ──────────────────────────────────────────────
+// Client-Confirm nach erfolgter Anzahlung. Delegiert an die idempotente
+// Finalisierung — falls der PayPal-Capture-Handler die Buchung schon angelegt
+// hat, kommt hier nur das gecachte Ergebnis zurück (kein Doppel-Termin).
+router.post('/confirm', async (req, res) => {
+  try {
+    const state = req.body;
+    const { httpCode, body } = await finalizeBookingIdempotent(state, {
+      publicBase: publicBaseFromReq(req)
+    });
+    res.status(httpCode).json(body);
+  } catch (err) {
+    console.error('[booking] confirm fatal:', err.message);
+    res.status(500).json({ success: false, error: 'Interner Fehler bei der Buchung. Bitte kontaktiere uns telefonisch.' });
+  }
+});
+
+/**
+ * Reserve a slot — IN-MEMORY (lib/reservations.js).
+ *
+ * Anders als früher legt diese Route KEINEN eTermin-Hold an. Der Slot wird nur
+ * im Booking-Tool-Prozess für ~20 Min blockiert (siehe lib/reservations.js).
+ * eTermin sieht die Reservierung nicht — erst der /confirm-Pfad legt nach
+ * erfolgter Anzahlung den Kundentermin in eTermin an.
+ *
+ * Verlust bei pm2-Restart ist akzeptabel: betroffene User bekommen beim Confirm
+ * eine kontrollierte Fehlermeldung.
+ */
+router.post('/reserve-slot', async (req, res) => {
+  const { slot, serviceIds, geoEligible, sessionId } = req.body || {};
+  if (!slot?.date || !slot?.start || !slot?.end) {
+    return res.status(400).json({ success: false, error: 'Slot-Daten unvollständig' });
+  }
+
+  // Auflösung der konkreten Kalender-ID (gleiche Logik wie bisher):
+  //   1. slot.calendarId direkt → genau dieser (Legacy / Single-Cal-Use Case)
+  //   2. slot.eligibleCalendarIds → least-busy aus dem Set (Travel-Tie-Breaker)
+  //   3. sonst Werkstatt-Default
+  let calendarId = null;
+  if (slot.calendarId) {
+    calendarId = Number(slot.calendarId);
+  } else if (Array.isArray(slot.eligibleCalendarIds) && slot.eligibleCalendarIds.length > 0) {
+    const travelTimes = {};
+    if (Array.isArray(geoEligible)) {
+      for (const e of geoEligible) {
+        if (e?.calendarId && Number.isFinite(e?.travelTimeMinutes)) {
+          travelTimes[e.calendarId] = e.travelTimeMinutes;
+        }
+      }
+    }
+    calendarId = await pickLeastBusyFromSet(slot.date, slot.eligibleCalendarIds, { travelTimes });
+  } else {
+    calendarId = await pickLeastBusyWorkshopCalendar(slot.date);
+    if (!calendarId) calendarId = await getDefaultCalendarId();
+  }
+  if (!calendarId) {
+    return res.status(500).json({ success: false, error: 'Kein passender Kalender gefunden.' });
+  }
+
+  const services = Array.isArray(serviceIds) ? serviceIds.filter(Boolean) : [];
+
+  try {
+    const r = reservations.reserve({
+      calendarId,
+      date:  slot.date,
+      start: slot.start,
+      end:   slot.end,
+      sessionId: sessionId || null,
+      serviceIds: services,
+      durationMinutes: slot.durationMinutes || null
+    });
+    if (!r) {
+      return res.status(409).json({
+        success: false,
+        error: 'Dieser Slot wurde soeben von jemand anderem reserviert. Bitte wähle einen anderen Termin.'
+      });
+    }
+    res.json({
+      success: true,
+      reservationId: r.id,
+      expiresAt:    new Date(r.expiresAt).toISOString(),
+      calendarId
+    });
+  } catch (err) {
+    console.error('[booking] reserve-slot error:', err.message);
+    res.status(500).json({ success: false, error: 'Slot konnte nicht reserviert werden. Bitte versuche es erneut.' });
+  }
+});
+
+/**
+ * Release a previously held reservation (Memory-Store).
+ * Idempotent — kein Fehler wenn die Reservierung schon weg/abgelaufen ist.
+ */
+router.post('/release-slot', (req, res) => {
+  const { reservationId } = req.body || {};
+  if (!reservationId) return res.json({ success: true, released: false });
+  const released = reservations.release(reservationId);
+  res.json({ success: true, released });
+});
+
+module.exports = router;
+// Für den PayPal-Capture-Handler: serverseitige Buchung direkt nach dem Capture,
+// idempotent gegen den späteren Client-/confirm.
+module.exports.finalizeBookingIdempotent = finalizeBookingIdempotent;
+module.exports.handleBookingFailureAfterPayment = handleBookingFailureAfterPayment;

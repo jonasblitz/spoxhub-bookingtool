@@ -38,6 +38,11 @@ const BookingState = (() => {
       marke: '', modell: '', rahmennummer: '', versicherung: '', leasing: ''
     },
     problemDescription: '',
+    // Feature 6 — KI-Analyse der Problembeschreibung. aiExtraMinutes fließt in
+    // die Slot-Dauer (blockt mehr Zeit im Kalender), aiAnalysis landet als
+    // interner Block in den eTermin-Notizen. Beides fail-soft (0 / null).
+    aiExtraMinutes: 0,
+    aiAnalysis: null,
     uploadedFiles: [],
     addressNotes: '',
     selectedSlot: null,
