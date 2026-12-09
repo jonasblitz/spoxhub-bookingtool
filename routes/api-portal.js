@@ -83,7 +83,11 @@ function pickCustomerFields(rec) {
     anrede: f.Anrede || null,
     vorname: f.Vorname || null,
     nachname: f.Nachname || null,
-    mobil: f.Mobil || null
+    mobil: f.Mobil || null,
+    // Anschrift des Kunden (SpoxHub #1465) — nicht der Ort des Termins.
+    strasse: f.Strasse || null,
+    plz: f.PLZ || null,
+    ort: f.Ort || null
   };
 }
 
@@ -152,8 +156,34 @@ function customerFromETermin(apt) {
     anrede: apt.Salutation || null,
     vorname: apt.FirstName || null,
     nachname: apt.LastName || null,
-    mobil: apt.Phone || null
+    mobil: apt.Phone || null,
+    ...customerAddressFromETermin(apt)
   };
+}
+
+// Werkstatt-Anschrift (Platzhalter bei Werkstattterminen) ist nie die Anschrift eines Kunden.
+const SHOP_STREET_RE = /lerchenstr(\.|a(ß|ss)e)?\s*16\b/i;
+
+/**
+ * Kundenanschrift aus den Einzelfeldern des eTermin-Termins (Street/ZIP/Town), nie aus
+ * `Location`: Das ist der Ort des Termins, bei Werkstattterminen die Werkstatt.
+ */
+function customerAddressFromETermin(apt) {
+  const street = String(apt.Street || '').trim();
+  if (!street || SHOP_STREET_RE.test(street)) return { strasse: null, plz: null, ort: null };
+  return {
+    strasse: street,
+    plz: String(apt.ZIP || apt.Zip || '').trim() || null,
+    ort: String(apt.Town || apt.City || '').trim() || null
+  };
+}
+
+/** Airtable-Kunde gewinnt; fehlt dort die Anschrift, die aus dem eTermin-Termin. */
+function mergeCustomer(airtableCustomer, apt) {
+  const fromETermin = customerFromETermin(apt);
+  if (!airtableCustomer) return fromETermin;
+  if (airtableCustomer.strasse) return airtableCustomer;
+  return { ...airtableCustomer, ...customerAddressFromETermin(apt) };
 }
 
 function durationFromETermin(apt) {
@@ -188,7 +218,7 @@ function mergeAppointment(apt, calendarName, enrichment) {
     source: enrichment ? 'airtable-merged' : 'etermin',
 
     // Customer / bike — Airtable wins; eTermin as fallback for non-Airtable apts
-    customer: enrichment?.customer || customerFromETermin(apt),
+    customer: mergeCustomer(enrichment?.customer || null, apt),
     bike: enrichment?.bike || null,
 
     // Services
@@ -196,6 +226,8 @@ function mergeAppointment(apt, calendarName, enrichment) {
     services: af.Services || apt.ServicesText || null,
     serviceIds: af.ServiceIDs || null,
     problemDescription: af.ProblemDescription || null,
+    // Notizfeld (u. a. Block der Online-Buchung mit KUNDE/SERVICE-ORT); SpoxHub liest es aus.
+    notes: apt.Notes || null,
     locationType: af.LocationType || null,
     address: af.Address || apt.Street || null,
 
