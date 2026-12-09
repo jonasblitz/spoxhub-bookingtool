@@ -87,7 +87,12 @@ function pickCustomerFields(rec) {
     // Anschrift des Kunden (SpoxHub #1465) — nicht der Ort des Termins.
     strasse: f.Strasse || null,
     plz: f.PLZ || null,
-    ort: f.Ort || null
+    ort: f.Ort || null,
+    // Abweichende Rechnungsanschrift (optional im Buchungsformular).
+    rechnungFirma: f.RechnungFirma || null,
+    rechnungStrasse: f.RechnungStrasse || null,
+    rechnungPlz: f.RechnungPlz || null,
+    rechnungOrt: f.RechnungOrt || null
   };
 }
 
