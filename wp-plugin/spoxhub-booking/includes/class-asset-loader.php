@@ -50,45 +50,13 @@ class Asset_Loader {
 
         // ─── Styles ────────────────────────────────────────────────────────
         $styles = isset( $config['styles'] ) && is_array( $config['styles'] ) ? $config['styles'] : [];
-        $first_style_handle = null;
         foreach ( $styles as $i => $rel_path ) {
-            $handle = self::HANDLE_PREFIX . 'style-' . $i;
             wp_enqueue_style(
-                $handle,
+                self::HANDLE_PREFIX . 'style-' . $i,
                 $this->resolve_url( $api_base, $rel_path ),
                 [],
                 $version
             );
-            if ( null === $first_style_handle ) {
-                $first_style_handle = $handle;
-            }
-        }
-
-        // ─── Critical Inline-CSS ───────────────────────────────────────────
-        // Display-Regeln für den Wizard-Flow direkt im Plugin liefern, nicht
-        // nur via output.embed.css. Schützt gegen Caches/Minifier (z.B. WPO-Minify
-        // auf radblitz.de) die !important-Regeln strippen, und gegen PageBuilder
-        // wie Elementor die mit höherer Spezifität überschreiben.
-        // Triple-Selektor (`html body.spoxhub-booking-active …`) sorgt für
-        // hohe Specificity, falls nötig.
-        $critical = <<<CSS
-.spoxhub-booking .step-panel.is-hidden,
-.spoxhub-booking .step-panel[hidden],
-.spoxhub-booking .screen-panel.is-hidden,
-.spoxhub-booking .screen-panel[hidden],
-html body .spoxhub-booking .step-panel.is-hidden,
-html body .spoxhub-booking .step-panel[hidden],
-html body .spoxhub-booking .screen-panel.is-hidden,
-html body .spoxhub-booking .screen-panel[hidden] {
-  display: none !important;
-}
-.spoxhub-booking .hidden,
-html body .spoxhub-booking .hidden {
-  display: none !important;
-}
-CSS;
-        if ( $first_style_handle ) {
-            wp_add_inline_style( $first_style_handle, $critical );
         }
 
         // ─── Inline-Bootstrap (vor dem ersten JS) ──────────────────────────
@@ -101,8 +69,6 @@ CSS;
         // duplizieren, sonst sind ALLE fetch()-Calls (geo, catalog, booking, …)
         // mit `undefined`-Prefix kaputt.
         $namespace = substr( md5( home_url() ), 0, 8 );
-        $supabase_url      = isset( $config['supabaseUrl'] )      ? (string) $config['supabaseUrl']      : '';
-        $supabase_anon_key = isset( $config['supabaseAnonKey'] )  ? (string) $config['supabaseAnonKey']  : '';
         $bootstrap = sprintf(
             "window.SPOXHUB_API_BASE = %s;\n" .
             "window.SPOXHUB_STATE_NAMESPACE = %s;\n" .
@@ -110,37 +76,17 @@ CSS;
             // `API_BASE` direkt (lexikalisch erreichbar zwischen <script>-Tags),
             // teilweise `window.API_BASE`. Beides setzen.
             "const API_BASE = window.SPOXHUB_API_BASE.replace(/\\/\$/, '');\n" .
-            "window.API_BASE = API_BASE;\n" .
-            // Supabase Public-Werte für OAuth (auth.js). Anon-Key ist absichtlich
-            // öffentlich, RLS-Policies regeln die DB-Sicht.
-            "window.SUPABASE_URL = %s;\n" .
-            "window.SUPABASE_ANON_KEY = %s;\n",
+            "window.API_BASE = API_BASE;\n",
             wp_json_encode( $api_base ),
-            wp_json_encode( $namespace ),
-            wp_json_encode( $supabase_url ),
-            wp_json_encode( $supabase_anon_key )
+            wp_json_encode( $namespace )
         );
-
-        // ─── Vendor-Scripts (z.B. supabase-js CDN) ────────────────────────
-        // Müssen VOR den Booking-Tool-Scripts geladen werden, weil auth.js
-        // `window.supabase.createClient(...)` aufruft.
-        $vendor_scripts = isset( $config['vendorScripts'] ) && is_array( $config['vendorScripts'] )
-            ? $config['vendorScripts'] : [];
-        $vendor_handles = [];
-        foreach ( $vendor_scripts as $i => $vendor_url ) {
-            $handle = self::HANDLE_PREFIX . 'vendor-' . $i;
-            wp_enqueue_script( $handle, $vendor_url, [], $version, true );
-            $vendor_handles[] = $handle;
-        }
 
         // ─── Scripts (in der vom Backend vorgegebenen Reihenfolge) ────────
         $scripts = isset( $config['scripts'] ) && is_array( $config['scripts'] ) ? $config['scripts'] : [];
         $previous_handle = null;
         foreach ( $scripts as $i => $rel_path ) {
             $handle = self::HANDLE_PREFIX . 'js-' . $i;
-            // Erstes Booking-Tool-Script hängt an den vendor-handles (damit
-            // supabase-js zuerst geladen ist), Folgescripts an dem vorigen.
-            $deps   = $previous_handle ? [ $previous_handle ] : $vendor_handles;
+            $deps   = $previous_handle ? [ $previous_handle ] : [];
             wp_enqueue_script(
                 $handle,
                 $this->resolve_url( $api_base, $rel_path ),
@@ -158,24 +104,11 @@ CSS;
         // ─── PayPal-SDK (optional) ─────────────────────────────────────────
         // Lädt direkt vom paypal.com — kein CORS, weil Browser-natives Script-Tag.
         // Muss VOR payment.js laufen, daher als Dependency davor einhängen.
-        //
-        // Backend liefert die fertige SDK-URL via /embed/config → paypalSdkUrl
-        // (inkl. disable-funding etc.). Damit ist Standalone und Plugin sicher
-        // synchron, weil beide dieselbe URL-Quelle nutzen.
-        // Fallback: falls das Backend (alte Version) nur paypalClientId schickt,
-        // bauen wir eine minimal-URL — ohne disable-funding!
-        if ( ! empty( $config['paypalSdkUrl'] ) ) {
-            $sdk_url = $config['paypalSdkUrl'];
-        } elseif ( ! empty( $config['paypalClientId'] ) ) {
+        if ( ! empty( $config['paypalClientId'] ) ) {
             $sdk_url = sprintf(
                 'https://www.paypal.com/sdk/js?client-id=%s&currency=EUR&intent=capture',
                 rawurlencode( $config['paypalClientId'] )
             );
-        } else {
-            $sdk_url = '';
-        }
-
-        if ( ! empty( $sdk_url ) ) {
             wp_enqueue_script( self::PAYPAL_HANDLE, $sdk_url, [], null, true );
 
             // Namespace-Attribut anhängen — entspricht dem Standalone-Verhalten

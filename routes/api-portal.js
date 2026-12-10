@@ -19,6 +19,7 @@ const etermin = require('../lib/etermin');
 const { loadCalendars, updateCalendarFields, invalidateCache: invalidateCalendarsCache } = require('../lib/calendars');
 const config = require('../lib/config');
 const catalog = require('../lib/catalog');
+const { performCancel } = require('../lib/booking-cancel');
 
 const BASE_URL = 'https://api.airtable.com/v0';
 
@@ -235,6 +236,8 @@ function mergeAppointment(apt, calendarName, enrichment) {
     notes: apt.Notes || null,
     locationType: af.LocationType || null,
     address: af.Address || apt.Street || null,
+    // Roher eTermin-Notiztext (Zufahrtshinweise, Telefonbuchungen) — SpoxHub #925.
+    notes: apt.Notes || null,
 
     // Pricing
     estimatedPrice: af.EstimatedPrice ?? null,
@@ -458,72 +461,49 @@ router.post('/bookings/:recordId/cancel', async (req, res) => {
 
   if (!reason) return res.status(400).json({ error: 'reason required' });
 
-  const result = {
-    eterminDeleted: false,
-    eterminSkipped: false,
-    refund: { attempted: false, ok: false, refundId: null, error: null },
-    airtableStatus: null
-  };
-
   try {
-    const { bookings } = airtableConfig();
-    const current = await airtable('GET', bookings, `/${encodeURIComponent(recordId)}`);
-    const f = current.fields || {};
-
-    // 1) eTermin delete (404 ignorieren — Termin evtl. manuell schon weg)
-    if (f.EterminBookingID) {
-      try {
-        await etermin.deleteAppointment(f.EterminBookingID);
-        result.eterminDeleted = true;
-      } catch (err) {
-        const is404 = /\(404\)/.test(String(err.message || ''));
-        if (!is404) throw err;
-        result.eterminSkipped = true;
-      }
-    } else {
-      result.eterminSkipped = true;
-    }
-
-    // 2) PayPal Refund (nur wenn explizit gewünscht UND CaptureID vorhanden)
-    if (refund && f.PayPalCaptureID) {
-      result.refund.attempted = true;
-      try {
-        const r = await paypal.refundCapture(f.PayPalCaptureID, {
-          reason: reason.slice(0, 30)
-        });
-        result.refund.ok = true;
-        result.refund.refundId = r?.id || null;
-      } catch (err) {
-        result.refund.error = err.message;
-      }
-    }
-
-    // 3) Airtable: Status, Reason, Log
-    const newStatus = result.refund.ok ? 'refunded' : 'cancelled';
-    const logLine = [
-      `[${new Date().toISOString()}] ${actor}: storno`,
-      result.eterminDeleted ? 'eTermin=deleted' : (result.eterminSkipped ? 'eTermin=skipped' : ''),
-      result.refund.attempted
-        ? (result.refund.ok ? `refund=ok(${result.refund.refundId})` : `refund=failed(${result.refund.error})`)
-        : 'refund=not_requested',
-      `reason="${reason.replace(/"/g, '\\"')}"`
-    ].filter(Boolean).join(' · ');
-
-    const previousLog = f.CancellationLog ? `${f.CancellationLog}\n` : '';
-    await airtable('PATCH', bookings, `/${encodeURIComponent(recordId)}`, {
-      fields: {
-        Status: newStatus,
-        CancellationReason: reason,
-        CancellationLog: `${previousLog}${logLine}`
-      }
-    }, { typecast: true });
-    result.airtableStatus = newStatus;
-
+    const { result } = await performCancel({ recordId, reason, refund, actor });
     res.json({ ok: true, result });
   } catch (err) {
     console.error('[portal] cancel error:', err);
-    res.status(500).json({ error: err.message, partial: result });
+    res.status(500).json({ error: err.message });
   }
+});
+
+// ─── POST /api/portal/appointments/:externalId/move ────────────────────────
+// Termin aus dem SpoxHub-Kalender verschieben. Ohne Verfügbarkeitsprüfung (SpoxHub führt) und ohne
+// Nachricht an den Kunden. externalId = ExternalID aus eTermin; start/end als Werkstatt-Uhrzeit.
+
+router.post('/appointments/:externalId/move', async (req, res) => {
+  const { externalId } = req.params;
+  const { date, start, end, calendarId } = req.body || {};
+  const isTime = v => /^\d{2}:\d{2}$/.test(String(v || ''));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !isTime(start) || !isTime(end) || !Number(calendarId)) {
+    return res.status(400).json({ error: 'date, start, end und calendarId erforderlich' });
+  }
+  try {
+    await etermin.updateAppointment(externalId, {
+      calendarid: Number(calendarId),
+      start: `${date} ${start}`,
+      end: `${date} ${end}`,
+      sync: '1',
+      sendemail: '0'
+    });
+  } catch (err) {
+    console.error('[portal] move error:', err.message);
+    return res.status(502).json({ error: err.message });
+  }
+  // Kundenkonto und Storno-Frist lesen den Termin aus Airtable. Ein Fehler hier hält nichts auf.
+  try {
+    const [record] = await fetchAirtableBookingsByExternalIds([externalId]);
+    const { bookings } = airtableConfig();
+    if (record && bookings) {
+      await airtable('PATCH', bookings, `/${encodeURIComponent(record.id)}`, { fields: { SelectedSlot: `${date}T${start}:00` } }, { typecast: true });
+    }
+  } catch (err) {
+    console.warn('[portal] move: Airtable nicht aktualisiert:', err.message);
+  }
+  res.json({ ok: true });
 });
 
 // ─── GET /api/portal/config ────────────────────────────────────────────────

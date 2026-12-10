@@ -50,7 +50,14 @@ function initPaypalButtons() {
       try {
         const res = await fetch(API_BASE + '/api/paypal/create-order', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
+          headers: { 'Content-Type': 'application/json' },
+          // Kundendaten mitschicken → PayPal-Gast-Kartenformular wird vorbefüllt
+          // (Vorname/Nachname/PLZ/E-Mail/Handy). reservationId → Server frischt die
+          // Slot-Reservierung fürs Bezahlfenster auf (verhindert Ablauf mid-payment).
+          body: JSON.stringify({
+            customer: (BookingState.get('customer') || {}),
+            reservationId: BookingState.get('reservation')?.id || null
+          })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
@@ -69,10 +76,22 @@ function initPaypalButtons() {
       // User-Sicht eine einzige verbindliche Aktion.
       showPaymentState('processing');
       try {
+        // Den vollständigen Buchungs-State mitschicken, damit der Server die
+        // Buchung DIREKT nach dem Capture anlegen kann — auch wenn dieser Tab
+        // gleich darauf stirbt (iOS-Safari-Suspend nach PayPal-App-Rücksprung).
         const res = await fetch(API_BASE + '/api/paypal/capture-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderID: data.orderID })
+          // Session-ID mitschicken: Der Server bucht direkt nach dem Capture zu Ende und
+          // markiert dabei die Analytics-Session als abgeschlossen. Ohne ID blieb
+          // „Completed“ leer, der spätere confirmBooking-Aufruf liefert nur das
+          // gecachte Ergebnis (Messung Abschlussquote, Buchung NG 0.1, 2026-10-04).
+          body: JSON.stringify({
+            orderID: data.orderID,
+            state: Object.assign(BookingState.toJSON(), {
+              sessionId: typeof window.getAnalyticsSessionId === "function" ? window.getAnalyticsSessionId() : undefined
+            })
+          })
         });
         const result = await res.json();
 
@@ -91,12 +110,24 @@ function initPaypalButtons() {
           status: 'completed'
         });
 
-        // Direkt buchen — Spinner bleibt im 'processing'-State, bis confirmBooking
-        // den flowNext zur Confirmation-Seite triggert. Kein "verbindlich buchen"-
-        // Zwischenscreen mehr (UX: eine Aktion, ein Ergebnis).
+        // WICHTIG: `result.success` bestätigt nur die ZAHLUNG (Capture), nicht die
+        // Buchung. Der Server bucht direkt nach dem Capture zu Ende — meldet er
+        // dabei einen definitiven Fehlschlag (z.B. Slot war nach der Anzahlung weg,
+        // Anzahlung bereits erstattet), NICHT den Erfolgs-Screen zeigen, sondern
+        // die ehrliche Meldung. `result.booking` ist der finalize-Body.
+        const serverBooking = result.booking;
+        if (serverBooking && serverBooking.success === false) {
+          showPaymentState('booking-error', serverBooking.error || 'Dein Termin konnte leider nicht bestätigt werden.');
+          return;
+        }
+
+        // Hat der Server bereits gebucht (Normalfall)? Dann direkt weiter — kein
+        // zweiter Buchungs-Call nötig. confirmBooking bleibt trotzdem idempotent
+        // (gleiche orderId → gecachtes Ergebnis), daher ist der Fallback-Pfad
+        // unten sicher, falls die Server-Buchung mal nicht durchlief.
         try {
           await window.confirmBooking();
-          // Success path: confirmBooking advanced flow to confirmation screen.
+          // Success path: confirmBooking leitet zur Danke-Seite weiter.
         } catch (err) {
           console.error('Booking after PayPal failed:', err);
           showPaymentState('booking-error', err.message || 'Buchung fehlgeschlagen.');
@@ -174,8 +205,31 @@ function updateConsentState() {
       ready ? window.__paypalActions.enable() : window.__paypalActions.disable();
     } catch (e) { /* ignore */ }
   }
+  setPaymentGateVisual(ready);
 }
 window.updateConsentState = updateConsentState;
+
+// Visuelles Gate: graut die Bezahl-Buttons aus (sichtbar + nicht klickbar) und
+// zeigt einen Hinweis, solange AGB/Datenschutz nicht bestätigt sind. Der Button
+// ist ohnehin funktional per actions.disable() gesperrt — ohne dieses visuelle
+// Feedback wirkt der Klick aber wie ein toter Button (häufige Verwirrung).
+function setPaymentGateVisual(ready) {
+  const container = document.getElementById('paypal-button-container');
+  if (container) {
+    container.style.transition = 'opacity .15s ease';
+    container.style.opacity = ready ? '' : '0.45';
+    container.style.pointerEvents = ready ? '' : 'none';
+  }
+  let hint = document.getElementById('consent-hint');
+  if (!hint && container && container.parentNode) {
+    hint = document.createElement('p');
+    hint.id = 'consent-hint';
+    hint.className = 'text-state-danger text-xs mb-2';
+    hint.textContent = 'Bitte akzeptiere AGB und Datenschutz, um fortzufahren.';
+    container.parentNode.insertBefore(hint, container);
+  }
+  if (hint) hint.style.display = ready ? 'none' : '';
+}
 
 // ─── Voucher / Gutscheincode (interne Tests) ───────────────────────────────
 function toggleVoucherInput() {
@@ -191,6 +245,8 @@ window.toggleVoucherInput = toggleVoucherInput;
 function showVoucherError(msg) {
   const el = document.getElementById('voucher-error');
   if (!el) return;
+  el.style.color = '';                      // zurück auf Default (rot), falls vorher grün
+  el.classList.add('text-state-danger');
   if (msg) {
     el.textContent = msg;
     el.classList.remove('hidden');
@@ -198,6 +254,20 @@ function showVoucherError(msg) {
     el.textContent = '';
     el.classList.add('hidden');
   }
+}
+
+// Grüner Erfolgshinweis, wenn ein Rabatt-Gutschein angewendet wurde.
+function showVoucherApplied(msg) {
+  const el = document.getElementById('voucher-error');
+  if (el) {
+    el.textContent = '✓ ' + msg;
+    el.classList.remove('hidden', 'text-state-danger');
+    el.style.color = '#2e9d54';
+  }
+  const btn = document.getElementById('voucher-redeem');
+  const input = document.getElementById('voucher-code');
+  if (btn) { btn.disabled = true; btn.textContent = 'Angewendet ✓'; }
+  if (input) input.disabled = true;
 }
 
 async function redeemVoucherFromInput() {
@@ -210,14 +280,58 @@ async function redeemVoucherFromInput() {
     return;
   }
 
-  // Same consent gate as PayPal
-  const agb = document.getElementById('consent-agb')?.checked;
-  const privacy = document.getElementById('consent-privacy')?.checked;
-  if (!agb || !privacy) {
-    showVoucherError('Bitte AGB und Datenschutz akzeptieren.');
+  showPaymentState('processing');
+  let data;
+  try {
+    const res = await fetch(API_BASE + '/api/voucher/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code })
+    });
+    data = await res.json();
+    if (!res.ok || !data.valid) {
+      showPaymentState('buttons');
+      showVoucherError(data.error || 'Gutscheincode ungültig.');
+      return;
+    }
+  } catch (err) {
+    console.error('Voucher redeem error:', err);
+    showPaymentState('buttons');
+    showVoucherError('Code konnte nicht geprüft werden. Bitte erneut versuchen.');
     return;
   }
 
+  // ─── Rabatt-Gutschein (z. B. HERBSTBLITZ26) ──────────────────────────────
+  // Reduziert den Rechnungsbetrag; die Zahlung (PayPal, 20 € Anzahlung) läuft
+  // GANZ NORMAL weiter. Gilt nur, wenn die Bedingung erfüllt ist (Inspektion).
+  if (data.type === 'discount') {
+    const needsBereich = data.requiresBereich;
+    const eligible = !needsBereich
+      || (BookingState.get('selectedServices') || []).some(s => s.bereich === needsBereich);
+    if (!eligible) {
+      showPaymentState('buttons');
+      showVoucherError('Dieser Gutschein gilt nur für Inspektionen.');
+      return;
+    }
+    BookingState.set('voucherDiscount', {
+      code: data.code, amount: data.amount, eterminId: data.eterminId, requiresBereich: needsBereich
+    });
+    // Preis neu berechnen (Server zieht den Rabatt) + Übersicht/Sidebar aktualisieren
+    if (typeof window.recalculatePricing === 'function') await window.recalculatePricing();
+    if (typeof updatePriceSummary === 'function') updatePriceSummary();
+    showPaymentState('buttons');
+    showVoucherApplied('Gutschein ' + data.code + ' angewendet: −20 €');
+    return;
+  }
+
+  // ─── Test-/Comp-Code: umgeht die Zahlung (interne Buchung) — Consent nötig ─
+  const agb = document.getElementById('consent-agb')?.checked;
+  const privacy = document.getElementById('consent-privacy')?.checked;
+  if (!agb || !privacy) {
+    showPaymentState('buttons');
+    showVoucherError('Bitte AGB und Datenschutz akzeptieren.');
+    return;
+  }
   const newsletter = document.getElementById('consent-newsletter')?.checked;
   const feedback = document.getElementById('consent-feedback')?.checked;
   BookingState.set('agbAccepted', true);
@@ -225,39 +339,19 @@ async function redeemVoucherFromInput() {
   BookingState.set('newsletterOptIn', !!newsletter);
   BookingState.set('feedbackOptIn', !!feedback);
 
-  showPaymentState('processing');
+  depositPaid = true;
+  BookingState.set('depositPaid', true);
+  BookingState.set('payment', {
+    method: 'voucher',
+    code: data.code,
+    amount: data.amount || 20,
+    status: 'completed'
+  });
   try {
-    const res = await fetch(API_BASE + '/api/voucher/redeem', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.valid) {
-      showPaymentState('buttons');
-      showVoucherError(data.error || 'Gutscheincode ungültig.');
-      return;
-    }
-
-    depositPaid = true;
-    BookingState.set('depositPaid', true);
-    BookingState.set('payment', {
-      method: 'voucher',
-      code: data.code,
-      amount: data.amount || 20,
-      status: 'completed'
-    });
-
-    try {
-      await window.confirmBooking();
-    } catch (err) {
-      console.error('Booking after voucher failed:', err);
-      showPaymentState('booking-error', err.message || 'Buchung fehlgeschlagen.');
-    }
+    await window.confirmBooking();
   } catch (err) {
-    console.error('Voucher redeem error:', err);
-    showPaymentState('buttons');
-    showVoucherError('Code konnte nicht geprüft werden. Bitte erneut versuchen.');
+    console.error('Booking after voucher failed:', err);
+    showPaymentState('booking-error', err.message || 'Buchung fehlgeschlagen.');
   }
 }
 window.redeemVoucherFromInput = redeemVoucherFromInput;
@@ -283,12 +377,21 @@ function onEnterPayment() {
     feedback.checked = fb !== false; // default true
   }
 
-  // Edge-Case: Page-Reload nachdem Zahlung abgeschlossen wurde.
+  // Account-Anlage-Checkbox: verstecken wenn bereits eingeloggt
+  const createAccountRow = document.querySelector('[data-create-account-row]');
+  if (createAccountRow) {
+    const loggedIn = !!(window.Auth && window.Auth.getToken && window.Auth.getToken());
+    createAccountRow.style.display = loggedIn ? 'none' : '';
+  }
+
+  // Edge-Case: Page-Reload nachdem die Buchung abgeschlossen wurde.
   // Mit dem aktuellen state.js-Verhalten ("clear on every load") sehr selten,
   // aber wenn doch — z.B. forced restore — direkt zur Confirmation springen.
   // Den expliziten Confirm-Button gibt es nicht mehr.
-  const payment = BookingState.get('payment');
-  if (payment?.status === 'completed') {
+  // NUR springen, wenn der Server die Buchung wirklich BESTÄTIGT hat — nicht
+  // schon wenn bloß die Anzahlung kassiert wurde. Sonst zeigt ein Reload nach
+  // einem fehlgeschlagenen Abschluss fälschlich den Erfolgs-Screen (B3).
+  if (BookingState.get('bookingConfirmed') === true) {
     depositPaid = true;
     if (typeof flowNext === 'function') flowNext({ skipValidation: true });
     return;
@@ -298,4 +401,69 @@ function onEnterPayment() {
     initPaypalButtons();
     updateConsentState();
   }, 400);
+
+  // Lead-Capture: Teil-Lead erfassen, sobald der Zahlungs-Screen erreicht ist
+  // (Kundendaten stehen hier schon im State). Dient als Rückruf-/Erinnerungs-
+  // Lead bei Abbruch UND als Checkout-Diagnose. Fail-soft, verzögert, damit die
+  // Diagnose erst nach dem Rendern läuft.
+  setTimeout(sendCheckoutLead, 900);
+}
+
+// Sammelt Umgebungs-/Diagnosedaten zum Checkout (ohne die Seite zu scrollen).
+// Hilft, seltene, nicht reproduzierbare Probleme wie "AGB-Checkbox nicht
+// anklickbar" zu ergründen (Browser-Extension, Forced-Colors, Overlay …).
+function collectCheckoutDiagnostics() {
+  const mm = q => { try { return window.matchMedia(q).matches; } catch (e) { return null; } };
+  const d = {
+    userAgent: navigator.userAgent,
+    viewport: `${window.innerWidth}x${window.innerHeight}`,
+    dpr: window.devicePixelRatio || 1,
+    screen: `${screen.width}x${screen.height}`,
+    lang: navigator.language,
+    forcedColors: mm('(forced-colors: active)'),
+    prefersContrast: mm('(prefers-contrast: more)'),
+    reducedMotion: mm('(prefers-reduced-motion: reduce)'),
+    touch: (navigator.maxTouchPoints || 0) > 0
+  };
+  // AGB-Checkbox-Zustand + Overlay-Check (nur wenn sie gerade im Viewport ist —
+  // NICHT scrollen, um den Kunden nicht zu stören).
+  try {
+    const agb = document.getElementById('consent-agb');
+    if (agb) {
+      const cs = getComputedStyle(agb);
+      d.agbStyle = `pe:${cs.pointerEvents};vis:${cs.visibility};op:${cs.opacity};app:${cs.appearance || cs.webkitAppearance}`;
+      d.agbChecked = agb.checked;
+      d.agbDisabled = agb.disabled;
+      const r = agb.getBoundingClientRect();
+      const inView = r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= (window.innerHeight || 0);
+      if (inView) {
+        const top = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+        const label = agb.closest('label');
+        d.agbClickable = !!(top && (top === agb || (label && label.contains(top))));
+        d.agbTopEl = top ? (top.tagName
+          + (top.id ? '#' + top.id : '')
+          + (top.className && typeof top.className === 'string' ? '.' + top.className.trim().split(/\s+/).slice(0, 3).join('.') : '')) : null;
+      } else {
+        d.agbClickable = 'offscreen-at-capture';
+      }
+    }
+  } catch (e) { d.agbErr = e.message; }
+  return d;
+}
+
+function sendCheckoutLead() {
+  try {
+    const sid = (typeof window.getAnalyticsSessionId === 'function') ? window.getAnalyticsSessionId() : null;
+    if (!sid) return;
+    fetch(API_BASE + '/api/booking/lead', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: sid,
+        state: BookingState.toJSON(),
+        diagnostics: collectCheckoutDiagnostics()
+      }),
+      keepalive: true
+    }).catch(() => {});
+  } catch (e) { /* fail-soft */ }
 }

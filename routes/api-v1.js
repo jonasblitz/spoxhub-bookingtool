@@ -376,7 +376,7 @@ router.get('/slots', async (req, res) => {
     const dur = parseInt(duration) || 60;
 
     const perCal = await Promise.all(calIds.map(id =>
-      etermin.getAvailableSlots(id, date, dur, serviceIdList)
+      etermin.getAvailableSlots(id, date, dur, serviceIdList, { allowToday: req.query.sameDay !== '0' } /* /api/v1 nutzt nur SpoxHub (Theke): heute ab jetzt buchbar */)
         .then(slots => ({ id, slots: slots || [] }))
         .catch(() => ({ id, slots: [] }))
     ));

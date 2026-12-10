@@ -51,6 +51,7 @@ app.use(express.json());
 
 // Routes
 app.use('/', require('./routes/pages'));
+app.use('/einsatzgebiet', require('./routes/public-map'));
 app.use('/embed', corsMiddleware, pluginKeyCheck, require('./routes/embed'));
 app.use('/api/catalog', corsMiddleware, pluginKeyCheck, require('./routes/api-catalog'));
 app.use('/api/pricing', corsMiddleware, pluginKeyCheck, require('./routes/api-pricing'));
@@ -64,7 +65,12 @@ app.use('/api/paypal', corsMiddleware, pluginKeyCheck, require('./routes/api-pay
 app.use('/api/voucher', corsMiddleware, pluginKeyCheck, require('./routes/api-voucher'));
 app.use('/api/analytics', corsMiddleware, pluginKeyCheck, require('./routes/api-analytics'));
 // Admin bleibt absichtlich ohne CORS — nur Same-Origin via Basic Auth in Nginx
-app.use('/api/admin', require('./routes/api-admin'));
+// nginx schützt nur exakt „/api/admin/“; Express routet ohne Groß-/Kleinschreibung.
+// /API/ADMIN/… lief deshalb ungeschützt durch (2026-10-04) — alles andere abweisen.
+app.use('/api/admin', (req, res, next) => {
+  if (!req.originalUrl.startsWith('/api/admin/')) return res.status(404).json({ error: 'Not found' });
+  next();
+}, require('./routes/api-admin'));
 // Portal: Server-to-Server-Endpoints (Bearer-Auth via PORTAL_API_TOKEN, kein CORS)
 app.use('/api/portal', require('./routes/api-portal'));
 // Auth: Magic-Link/Logout-Endpoints + Callback-Landing-Page (Supabase Auth).

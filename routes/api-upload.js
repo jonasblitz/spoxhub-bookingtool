@@ -46,8 +46,15 @@ router.post('/', upload.array('files', 10), (req, res) => {
   res.json({ files: uploaded });
 });
 
+// Nur Namen, wie multer sie oben vergibt (24 Hex-Zeichen + Endung), und nur im
+// Upload-Ordner — sonst ließen sich per ../ beliebige Dateien löschen (2026-10-04).
+const UPLOAD_NAME = /^[a-f0-9]{24}(\.[A-Za-z0-9]{1,10})?$/;
+
 router.delete('/:filename', (req, res) => {
-  const filepath = path.join(uploadDir, req.params.filename);
+  const name = req.params.filename;
+  if (!UPLOAD_NAME.test(name)) return res.status(400).json({ error: 'Ungültiger Dateiname.' });
+  const filepath = path.join(uploadDir, name);
+  if (path.dirname(filepath) !== uploadDir) return res.status(400).json({ error: 'Ungültiger Dateiname.' });
   if (fs.existsSync(filepath)) {
     fs.unlinkSync(filepath);
   }

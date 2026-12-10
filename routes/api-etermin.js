@@ -130,10 +130,15 @@ router.get('/slots', async (req, res) => {
     const serviceIdList = req.query.serviceIds ? req.query.serviceIds.split(',').map(Number).filter(Boolean) : [];
     const dur = parseInt(duration) || 60;
 
+    // Kundenstandort für tageszeitabhängige Fahrzeit-Puffer (Stufe B). Kommt aus
+    // dem Geo-Check (geoResult.coords) als lat/lng-Query. Fehlt er → fixer Puffer.
+    const cLat = parseFloat(req.query.lat), cLng = parseFloat(req.query.lng);
+    const customerLocation = (Number.isFinite(cLat) && Number.isFinite(cLng)) ? { lat: cLat, lng: cLng } : null;
+
     // Pro Kalender getAvailableSlots holen, dann pro {start-end} mergen.
     // Slots, die in mehreren Kalendern frei sind, sammeln alle eligiblen IDs.
     const perCal = await Promise.all(calIds.map(id =>
-      etermin.getAvailableSlots(id, date, dur, serviceIdList)
+      etermin.getAvailableSlots(id, date, dur, serviceIdList, { customerLocation })
         .then(slots => ({ id, slots: slots || [] }))
         .catch(err => {
           console.warn(`[slots] cal ${id} failed: ${err.message}`);
@@ -181,18 +186,6 @@ function generateMockSlots(date, duration) {
   return slots;
 }
 
-// Debug endpoints (temporary)
-router.get('/debug/workingtimes', async (req, res) => {
-  try { res.json(await etermin.getWorkingTimes(req.query.calendarId)); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
-router.get('/debug/nonworking', async (req, res) => {
-  try { res.json(await etermin.getNonWorkingTimes(req.query.calendarId)); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
-router.get('/debug/appointments', async (req, res) => {
-  try { res.json(await etermin.getAppointments(req.query.calendarId, req.query.date, req.query.date)); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
+// Debug-Endpunkte entfernt (2026-10-04): lieferten Termine inkl. Kundendaten ohne Anmeldung.
 
 module.exports = router;

@@ -1447,7 +1447,8 @@ body {
   color: #ffffff;
 }
 .auth-banner__login,
-.auth-banner__logout {
+.auth-banner__logout,
+.auth-banner__account {
   background: none;
   border: 0;
   padding: 0.1rem 0.25rem;
@@ -1459,7 +1460,8 @@ body {
   font-size: inherit;
 }
 .auth-banner__login:hover,
-.auth-banner__logout:hover { color: #c8db00; /* neon-lime-dark */ }
+.auth-banner__logout:hover,
+.auth-banner__account:hover { color: #c8db00; /* neon-lime-dark */ }
 
 /* Login-Modal — purple-900 panel mit neon-lime CTA */
 .auth-modal {
@@ -1549,6 +1551,27 @@ body {
   box-shadow: 0 0 20px rgba(232, 255, 0, 0.3); /* shadow.glow */
 }
 .auth-modal__submit:disabled { opacity: 0.5; cursor: default; }
+.auth-modal__label-hint {
+  font-weight: 400;
+  color: rgba(214, 179, 219, 0.7);
+  font-size: 0.75rem;
+  margin-left: 0.25rem;
+}
+.auth-modal__linkbtn {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  background: transparent;
+  border: none;
+  color: #e8ff00;
+  font-family: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0.35rem 0;
+}
+.auth-modal__linkbtn:hover:not(:disabled) { color: #ffffff; }
+.auth-modal__linkbtn:disabled { opacity: 0.5; cursor: default; }
 .auth-modal__status {
   margin-top: 1rem;
   font-size: 0.875rem;
@@ -1635,12 +1658,350 @@ body {
   border-color: rgba(34, 197, 94, 0.5);
   color: #86efac;
 }
-.onboard-password { display: flex; gap: 0.5rem; }
-.onboard-password input { flex: 1; margin: 0; }
-.onboard-pw-btn { width: auto !important; white-space: nowrap; padding: 0.55rem 0.9rem !important; }
+.onboard-password {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.onboard-password input {
+  width: 100%;
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  border: 1px solid #7d3386;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-family: inherit;
+  box-sizing: border-box;
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+.onboard-password input::placeholder { color: rgba(214, 179, 219, 0.6); }
+.onboard-password input:focus {
+  outline: none;
+  border-color: #e8ff00;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 3px rgba(232, 255, 0, 0.2);
+}
+/* Chrome-Autofill Override — sonst wird Feld gelb/weiß */
+.onboard-password input:-webkit-autofill,
+.onboard-password input:-webkit-autofill:hover,
+.onboard-password input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #ffffff !important;
+  -webkit-box-shadow: 0 0 0 1000px #5a0064 inset !important;
+  caret-color: #ffffff;
+  transition: background-color 5000s ease-in-out 0s;
+}
+.onboard-pw-btn {
+  width: 100%;
+}
 .onboard-pw-status:empty { min-height: 0; margin: 0; }
 .onboard-footer {
   margin-top: 1.5rem;
   padding-top: 1rem;
   border-top: 1px solid #7d3386;
+}
+
+/* ─── Konto-Portal ─────────────────────────────────────────────────────── */
+
+.portal-panel { width: min(640px, 94vw); max-height: 88vh; overflow-y: auto; }
+.portal-panel h2 { margin-bottom: 1rem; }
+.portal-panel h4 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(214, 179, 219, 0.9);
+}
+.portal-tabs {
+  display: flex;
+  gap: 0.5rem;
+  border-bottom: 1px solid #7d3386;
+  margin-bottom: 1rem;
+}
+.portal-tab {
+  background: none;
+  border: 0;
+  color: rgba(255, 255, 255, 0.7);
+  padding: 0.5rem 0.9rem;
+  font-family: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.portal-tab:hover { color: #ffffff; }
+.portal-tab.is-active {
+  color: #e8ff00;
+  border-bottom-color: #e8ff00;
+}
+.portal-loading, .portal-empty {
+  color: rgba(214, 179, 219, 0.8);
+  font-size: 0.9rem;
+  padding: 0.5rem 0;
+}
+.portal-bookings {
+  list-style: none;
+  padding: 0; margin: 0;
+  display: flex; flex-direction: column;
+  gap: 0.5rem;
+}
+.portal-bookings--past .portal-booking-row {
+  opacity: 0.65;
+}
+.portal-booking-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 0.9rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid #7d3386;
+  border-radius: 8px;
+}
+.portal-booking-row--cancelled {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.portal-booking-main { flex: 1; min-width: 0; }
+.portal-booking-date {
+  font-weight: 700;
+  color: #e8ff00;
+  font-size: 0.95rem;
+}
+.portal-booking-svc {
+  font-size: 0.9rem;
+  color: #ffffff;
+  margin-top: 0.15rem;
+}
+.portal-booking-sub {
+  font-size: 0.8rem;
+  color: rgba(214, 179, 219, 0.8);
+  margin-top: 0.1rem;
+}
+.portal-booking-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+.portal-booking-price {
+  font-weight: 700;
+  color: #ffffff;
+  font-size: 0.9rem;
+}
+.portal-badge {
+  font-size: 0.7rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.portal-badge--cancelled,
+.portal-badge--refunded { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+.portal-badge--confirmed,
+.portal-badge--paid,
+.portal-badge--booked { background: rgba(34, 197, 94, 0.14); color: #86efac; }
+.portal-cancel-btn {
+  background: transparent;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.portal-cancel-btn:hover:not(:disabled) { background: rgba(239, 68, 68, 0.15); color: #ffffff; }
+.portal-cancel-btn:disabled { opacity: 0.5; cursor: default; }
+.portal-cutoff-hint {
+  font-size: 0.72rem;
+  color: rgba(214, 179, 219, 0.65);
+  text-align: right;
+  max-width: 180px;
+}
+
+.portal-idents {
+  list-style: none;
+  padding: 0; margin: 0;
+  display: flex; flex-direction: column;
+  gap: 0.5rem;
+}
+.portal-ident-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.55rem 0.85rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid #7d3386;
+  border-radius: 8px;
+}
+.portal-ident-label {
+  display: flex; align-items: center; gap: 0.6rem;
+  color: #ffffff;
+  font-weight: 600;
+}
+.portal-ident-label svg { width: 20px; height: 20px; }
+.portal-unlink-btn {
+  background: transparent;
+  border: 1px solid rgba(214, 179, 219, 0.4);
+  color: rgba(214, 179, 219, 0.9);
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.portal-unlink-btn:hover:not(:disabled) { border-color: #fca5a5; color: #fca5a5; }
+.portal-link-btn { width: auto !important; padding: 0.35rem 0.9rem !important; }
+.portal-pw { margin-top: 0.5rem; }
+
+/* Stammdaten- + Fahrrad-Formulare */
+.portal-form { display: flex; flex-direction: column; gap: 0.5rem; }
+.portal-form label,
+.portal-bike-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  color: rgba(214, 179, 219, 0.85);
+  text-transform: uppercase;
+  flex: 1;
+}
+.portal-form input,
+.portal-bike-form input {
+  padding: 0.55rem 0.75rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  border: 1px solid #7d3386;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.portal-form input:focus,
+.portal-bike-form input:focus {
+  outline: none;
+  border-color: #e8ff00;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 3px rgba(232, 255, 0, 0.2);
+}
+.portal-form input:disabled { opacity: 0.6; cursor: not-allowed; }
+.portal-form-row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.portal-form-row > label { min-width: 130px; }
+.portal-form-narrow { flex: 0 0 90px !important; }
+
+/* Bike-Liste */
+.portal-bikes { list-style: none; padding: 0; margin: 0 0 0.8rem 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.portal-bike-row {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 1rem; padding: 0.75rem 0.9rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid #7d3386;
+  border-radius: 8px;
+}
+.portal-bike-main { flex: 1; min-width: 0; }
+.portal-bike-title { color: #e8ff00; font-weight: 700; font-size: 0.95rem; }
+.portal-bike-sub { color: rgba(214, 179, 219, 0.8); font-size: 0.8rem; margin-top: 0.1rem; }
+.portal-bike-side { display: flex; flex-direction: column; gap: 0.3rem; flex-shrink: 0; }
+.portal-bike-edit,
+.portal-bike-delete {
+  background: transparent;
+  border: 1px solid rgba(214, 179, 219, 0.4);
+  color: rgba(214, 179, 219, 0.9);
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.portal-bike-edit:hover { border-color: #e8ff00; color: #e8ff00; }
+.portal-bike-delete:hover { border-color: #fca5a5; color: #fca5a5; }
+.portal-bike-form { display: flex; flex-direction: column; gap: 0.6rem; }
+.portal-bike-form-actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.portal-bike-form-actions .auth-modal__submit { width: auto !important; padding: 0.55rem 1.1rem !important; }
+
+/* Bike-Chooser im Wizard (Screen 11) */
+.bike-chooser { margin-bottom: 1.5rem; }
+.bike-chooser.hidden { display: none; }
+.bike-chooser__title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: rgba(214, 179, 219, 0.9);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.6rem;
+}
+.bike-chooser__grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.bike-chooser__card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0.7rem 0.9rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid #7d3386;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  color: #ffffff;
+  transition: border-color 150ms ease, background 150ms ease;
+  min-width: 180px;
+  text-align: left;
+}
+.bike-chooser__card:hover {
+  border-color: #e8ff00;
+  background: rgba(255, 255, 255, 0.08);
+}
+.bike-chooser__card.is-selected {
+  border-color: #e8ff00;
+  background: rgba(232, 255, 0, 0.1);
+  box-shadow: 0 0 0 2px rgba(232, 255, 0, 0.25);
+}
+.bike-chooser__label { font-weight: 700; font-size: 0.95rem; }
+.bike-chooser__sub {
+  font-size: 0.8rem;
+  color: rgba(214, 179, 219, 0.8);
+  margin-top: 0.15rem;
+}
+.bike-chooser__card--new {
+  border-style: dashed;
+  color: #e8ff00;
+  justify-content: center;
+  align-items: center;
+  font-weight: 700;
+}
+
+/* PayPal-Container: weißer Hintergrund, damit PayPals dunkle Schrift (Karten-
+   formular, Consent-Text) ausreichend Kontrast hat statt dunkelviolett auf
+   violettem sidebar-card zu stehen. */
+#paypal-button-container {
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 0.75rem 0.75rem 0.25rem;
+  margin-top: 0.25rem;
+}
+
+/* DEV-Umgebungs-Badge — nur wenn APP_ENV=dev gerendert. */
+.dev-badge {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 2000;
+  background: repeating-linear-gradient(45deg, #e8ff00, #e8ff00 12px, #5a0064 12px, #5a0064 24px);
+  color: #ffffff;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  padding: 0.3rem 0.5rem;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+  pointer-events: none;
 }

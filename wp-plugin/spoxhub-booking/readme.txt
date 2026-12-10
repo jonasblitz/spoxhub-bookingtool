@@ -4,7 +4,7 @@ Tags: booking, fahrrad, service, wizard, etermin
 Requires at least: 6.0
 Tested up to: 6.6
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.0.0
 License: Proprietary
 
 Bindet das SpoxHub Fahrrad-Service-Buchungstool als Shortcode in WordPress ein.
@@ -26,14 +26,6 @@ Nach der Aktivierung:
 Das Backend muss die Domain dieser WordPress-Installation in der CORS-Whitelist (`PLUGIN_ORIGINS` in der spoxhub-`.env`) eingetragen haben — sonst blockt der Browser die API-Calls.
 
 == Changelog ==
-
-= 1.0.2 =
-* Critical-CSS inline mit hoher Spezifität: schützt den Wizard-Flow gegen Caches/Minifier (z.B. WPO-Minify) und gegen PageBuilder-CSS (z.B. Elementor), die !important-Display-Regeln überschreiben würden. Behebt: alle Wizard-Schritte werden gleichzeitig statt nacheinander angezeigt.
-
-= 1.0.1 =
-* API-Base: zusätzliches "Internal API URL"-Feld für Docker-Dev-Setups (host.docker.internal).
-* Asset-Loader: setzt jetzt `const API_BASE` als Inline-Bootstrap, damit alle fetch()-Calls im Embed funktionieren (vorher: undefined → API-Calls broken).
-* PayPal-SDK-URL kommt jetzt komplett vom Backend (`/embed/config → paypalSdkUrl`) — Plugin und Standalone teilen sich SEPA-Disable und alle weiteren Optionen.
 
 = 1.0.0 =
 * Initial Release. Shortcode, Settings-Page, Diagnose-Tools.

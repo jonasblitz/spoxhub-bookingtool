@@ -5,6 +5,24 @@
 
 let catalogData = null;
 
+// Bereiche, die zum Inspektions-Flow gehören (statt ins Reparatur-Akkordeon).
+// „Erstinspektion" ist eine eigene Airtable-Kategorie, wird aber als
+// Inspektions-Option angeboten (mit < 300 km-Bestätigung).
+const INSPEKTION_BEREICH_IDS = ['inspektion', 'erstinspektion'];
+
+// Alle Inspektions-Optionen (über beide Bereiche), reguläre Inspektion zuerst.
+function inspektionOptions() {
+  if (!catalogData) return [];
+  const out = [];
+  for (const id of INSPEKTION_BEREICH_IDS) {
+    const b = catalogData.bereiche.find(x => x.id === id);
+    if (b) for (const l of b.leistungen) out.push({ ...l, isErstinspektion: id === 'erstinspektion' });
+  }
+  return out;
+}
+// Für flow.js (Screen nur zeigen, wenn es echt eine Wahl gibt).
+function inspektionOptionCount() { return inspektionOptions().length; }
+
 // ═══════════════════════════════════════════
 // Flow-Choice-Handler (auto-advance)
 // ═══════════════════════════════════════════
@@ -23,24 +41,16 @@ async function chooseServiceType(type) {
     // Reset repair-related flags
     BookingState.set('knowWhat', null);
     BookingState.set('needMore', null);
+    BookingState.set('erstinspektionConfirmed', false);
 
-    // Auto-select the (single) inspektion matching the chosen vehicle type
     if (!catalogData) await loadCatalog();
-    const bereich = catalogData?.bereiche.find(b => b.id === 'inspektion');
-    const leistung = bereich?.leistungen[0];
-    if (leistung) {
-      const services = BookingState.get('selectedServices').filter(s => s.bereich !== 'Inspektion');
-      services.push({
-        id: leistung.id,
-        name: leistung.name,
-        bereich: 'Inspektion',
-        price: leistung.price,
-        duration: leistung.duration,
-        eterminId: leistung.eterminId || null
-      });
-      BookingState.set('selectedServices', services);
-      recalculatePricing();
+    const options = inspektionOptions();
+    if (options.length === 1) {
+      // Nur eine Option → automatisch wählen (der Auswahl-Screen wird übersprungen).
+      selectInspektionLeistung(options[0]);
     }
+    // Bei mehreren Optionen: KEINE Vorauswahl — der 'inspektion-select'-Screen
+    // lässt den Kunden wählen (inkl. < 300 km-Bestätigung bei Erstinspektion).
   } else if (type === 'aufbau') {
     // Repair-Flags zurücksetzen — der Reparatur-Catalog wird übersprungen
     BookingState.set('inspektionAddRepair', null);
@@ -140,6 +150,10 @@ function chooseInspektionAdditional(yes) {
     // Reset repair state when user toggles back to "no"
     BookingState.set('knowWhat', null);
     BookingState.set('needMore', null);
+    // Bereits im Reparatur-Katalog gewählte Positionen entfernen — nur die
+    // Inspektion behalten (sonst blieben abgewählte Reparaturen im Warenkorb).
+    const kept = (BookingState.get('selectedServices') || []).filter(s => s.bereich === 'Inspektion');
+    BookingState.set('selectedServices', kept);
   }
   // Visuelles Feedback: Button als "selected" markieren / wieder freigeben
   const btn = document.getElementById('btn-inspektion-add-yes');
@@ -147,11 +161,16 @@ function chooseInspektionAdditional(yes) {
 }
 
 /**
- * "Ja, zusätzlich reparieren": State setzen + sofort zum Reparatur-Catalog
- * springen. Der "Weiter"-Button im Footer ist für den Nein-Pfad
- * (Default = nur Inspektion).
+ * "Ja, zusätzlich reparieren": TOGGLE. Erster Klick → auswählen + zum
+ * Reparatur-Catalog springen. Erneuter Klick (bereits aktiv) → wieder
+ * ABWÄHLEN und auf diesem Screen bleiben (Kunde kann dann per "Weiter" ohne
+ * Reparatur fortfahren). Der "Weiter"-Button ist der Nein-/Default-Pfad.
  */
 function chooseInspektionAdditionalAndAdvance() {
+  if (BookingState.get('inspektionAddRepair') === true) {
+    chooseInspektionAdditional(false); // abwählen, nicht weiterspringen
+    return;
+  }
   chooseInspektionAdditional(true);
   if (typeof flowNext === 'function') flowNext();
 }
@@ -185,14 +204,14 @@ function renderInspektionOptions() {
   const container = document.getElementById('inspektion-options');
   if (!container) return;
 
-  const bereich = catalogData.bereiche.find(b => b.id === 'inspektion');
-  if (!bereich) return;
+  const options = inspektionOptions();
+  if (!options.length) return;
+  const selected = (BookingState.get('selectedServices') || []).find(s => s.bereich === 'Inspektion');
 
-  container.innerHTML = bereich.leistungen.map(l => {
-    const descHtml = l.description
-      ? `<div class="svc-card__tooltip">${l.description}</div>`
-      : '';
-    return `<div class="svc-card" data-leistung="${l.id}" onclick="pickInspektion('${l.id}')">
+  container.innerHTML = options.map(l => {
+    const descHtml = l.description ? `<div class="svc-card__tooltip">${l.description}</div>` : '';
+    const isSel = selected && selected.id === l.id;
+    return `<div class="svc-card${isSel ? ' selected' : ''}" data-leistung="${l.id}" data-erst="${l.isErstinspektion ? '1' : '0'}" onclick="pickInspektion('${l.id}')">
       <div class="svc-card__header">
         <span class="svc-card__name">${l.name}</span>
         <span class="svc-card__price">${formatLeistungPrice(l.priceWork ?? l.price)} €</span>
@@ -201,38 +220,68 @@ function renderInspektionOptions() {
       ${descHtml}
     </div>`;
   }).join('');
+
+  syncErstConfirmUI(!!(selected && selected.isErstinspektion));
 }
 
-function pickInspektion(leistungId) {
-  const bereich = catalogData.bereiche.find(b => b.id === 'inspektion');
-  const leistung = bereich?.leistungen.find(l => l.id === leistungId);
-  if (!leistung) return;
-
-  // Replace any previously selected inspektion
-  const services = BookingState.get('selectedServices').filter(s => s.bereich !== 'Inspektion');
+// Legt die Inspektions-Leistung als Auswahl fest (ersetzt eine vorherige Inspektion).
+function selectInspektionLeistung(opt) {
+  const services = (BookingState.get('selectedServices') || []).filter(s => s.bereich !== 'Inspektion');
   services.push({
-    id: leistung.id,
-    name: leistung.name,
+    id: opt.id,
+    name: opt.name,
     bereich: 'Inspektion',
-    price: leistung.price,
-    duration: leistung.duration,
-    eterminId: leistung.eterminId || null
+    price: opt.price,
+    duration: opt.duration,
+    eterminId: opt.eterminId || null,
+    isErstinspektion: !!opt.isErstinspektion
   });
   BookingState.set('selectedServices', services);
   recalculatePricing();
+}
+
+function pickInspektion(leistungId) {
+  const opt = inspektionOptions().find(l => l.id === leistungId);
+  if (!opt) return;
+
+  selectInspektionLeistung(opt);
 
   document.querySelectorAll('#inspektion-options .svc-card').forEach(card => {
     card.classList.toggle('selected', card.dataset.leistung === leistungId);
   });
 
+  if (opt.isErstinspektion) {
+    // Erstinspektion: erst < 300 km bestätigen, dann weiter.
+    syncErstConfirmUI(true);
+    if (!BookingState.get('erstinspektionConfirmed')) return; // kein Auto-Advance ohne Bestätigung
+  } else {
+    BookingState.set('erstinspektionConfirmed', false);
+    syncErstConfirmUI(false);
+  }
+
   if (typeof flowAutoAdvance === 'function') flowAutoAdvance();
+}
+
+// Blendet die < 300 km-Bestätigungsbox ein/aus und synchronisiert die Checkbox.
+function syncErstConfirmUI(show) {
+  const box = document.getElementById('erst-confirm');
+  if (!box) return;
+  box.hidden = !show;
+  const cb = document.getElementById('erst-confirm-cb');
+  if (cb) cb.checked = !!BookingState.get('erstinspektionConfirmed');
+}
+
+// Checkbox-Handler: State setzen; bei Häkchen direkt weiter.
+function onErstConfirmChange(checked) {
+  BookingState.set('erstinspektionConfirmed', !!checked);
+  if (checked && typeof flowAutoAdvance === 'function') flowAutoAdvance();
 }
 
 function renderAccordion() {
   const container = document.getElementById('repair-accordion');
   if (!container || !catalogData) return;
 
-  const repairBereiche = catalogData.bereiche.filter(b => b.id !== 'inspektion');
+  const repairBereiche = catalogData.bereiche.filter(b => !INSPEKTION_BEREICH_IDS.includes(b.id));
   const selectedServices = BookingState.get('selectedServices') || [];
 
   container.innerHTML = repairBereiche.map(b => {
@@ -505,7 +554,10 @@ async function recalculatePricing() {
     vehicleType: BookingState.get('vehicleType') || 'ebike',
     bidexClass: BookingState.get('bidexClass'),
     locationType: BookingState.get('locationType'),
-    travelTimeMinutes: BookingState.get('geoResult')?.travelTimeMinutes
+    travelTimeMinutes: BookingState.get('geoResult')?.travelTimeMinutes,
+    // Rabatt-Gutschein (z. B. HERBSTBLITZ26) mitschicken → Server rechnet den
+    // Rabatt in die Summe (nur wenn die Bedingung erfüllt ist, z. B. Inspektion).
+    voucherCode: BookingState.get('voucherDiscount')?.code || null
   };
   console.log('[pricing] request →', payload);
 
@@ -543,6 +595,7 @@ async function recalculatePricing() {
     console.error('Pricing error:', err);
   }
 }
+window.recalculatePricing = recalculatePricing;
 
 // ═══════════════════════════════════════════
 // CATALOG LOADING

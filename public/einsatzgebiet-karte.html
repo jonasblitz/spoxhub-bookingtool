@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Radblitz Einsatzgebiet</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; }
+  #map { width: 100%; height: 100%; min-height: 320px; background: #eef1f4; }
+  .eg-badge {
+    position: absolute; right: 10px; bottom: 22px; z-index: 500;
+    background: var(--badge-bg, rgba(90,0,100,.92)); color: var(--badge-fg, #fff);
+    font: 600 12px/1.3 'Poppins', system-ui, sans-serif;
+    padding: 6px 10px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.25); pointer-events: none;
+  }
+  .eg-badge b { color: var(--badge-accent, #e8ff00); }
+  .leaflet-container { font-family: 'Poppins', system-ui, sans-serif; }
+  /* Werkstatt-Marker (Blitz-Emblem) */
+  .werkstatt-emblem { background: none; border: none; }
+  .werkstatt-emblem svg { display: block; }
+  /* Adress-Tooltip im Marken-Look */
+  .leaflet-tooltip.we-tip {
+    background: rgba(90,0,100,.95); color: #fff; border: none;
+    font: 600 12px/1.3 'Poppins', system-ui, sans-serif;
+    padding: 5px 9px; border-radius: 7px; box-shadow: 0 2px 8px rgba(0,0,0,.25);
+  }
+  .leaflet-tooltip.we-tip.leaflet-tooltip-top::before    { border-top-color: rgba(90,0,100,.95); }
+  .leaflet-tooltip.we-tip.leaflet-tooltip-bottom::before { border-bottom-color: rgba(90,0,100,.95); }
+  .leaflet-tooltip.we-tip.leaflet-tooltip-left::before   { border-left-color: rgba(90,0,100,.95); }
+  .leaflet-tooltip.we-tip.leaflet-tooltip-right::before  { border-right-color: rgba(90,0,100,.95); }
+
+  /* ── Adress-Suche (Coverage-Check) ─────────────────────────────────────── */
+  .eg-search {
+    font-family: 'Poppins', system-ui, sans-serif;
+    background: #fff; border-radius: 12px; box-shadow: 0 4px 16px rgba(28,14,32,.18);
+    width: min(340px, calc(100vw - 24px)); overflow: hidden;
+  }
+  .eg-search__row { display: flex; align-items: center; gap: 6px; padding: 7px 7px 7px 12px; }
+  .eg-search__ico { flex: none; width: 16px; height: 16px; color: #7a1f86; }
+  .eg-search input {
+    flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent;
+    font: 500 14px/1.3 'Poppins', system-ui, sans-serif; color: #1c0e20; padding: 4px 0;
+  }
+  .eg-search input::placeholder { color: #9a8ca0; }
+  .eg-search__btn {
+    flex: none; border: 0; cursor: pointer; border-radius: 8px;
+    background: #5a0064; color: #fff; font: 600 13px/1 'Poppins', system-ui, sans-serif;
+    padding: 9px 13px; transition: background .15s, opacity .15s;
+  }
+  .eg-search__btn:hover { background: #7a1f86; }
+  .eg-search__btn:disabled { opacity: .55; cursor: default; }
+  .eg-search__result {
+    display: none; padding: 10px 12px; font-size: 12.5px; line-height: 1.4;
+    border-top: 1px solid #eee; color: #1c0e20;
+  }
+  .eg-search__result.show { display: block; }
+  .eg-search__result .rl { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+  .eg-search__result .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .eg-search__result .addr { color: #6b5b70; font-weight: 400; margin-top: 3px; font-size: 11.5px; }
+  .eg-search__result.ok    .dot { background: #2e9d54; }  .eg-search__result.ok    .rl { color: #217a40; }
+  .eg-search__result.no    .dot { background: #d23b3b; }  .eg-search__result.no    .rl { color: #b32a2a; }
+  .eg-search__result.warn  .dot { background: #d99a1c; }  .eg-search__result.warn  .rl { color: #9a6e10; }
+  .eg-search__btn.loading { pointer-events: none; }
+  .eg-search__btn.loading::after {
+    content: ''; display: inline-block; width: 12px; height: 12px; vertical-align: -1px;
+    border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; border-radius: 50%;
+    animation: egspin .7s linear infinite;
+  }
+  @keyframes egspin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .eg-search__btn.loading::after { animation: none; } }
+  /* Ergebnis-Marker (Adresse geprüft) */
+  .eg-pin { background: none; border: none; }
+  .eg-pin svg { display: block; filter: drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="eg-badge" id="badge">Unser <b>Einsatzgebiet</b></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // ═══ DESIGN — hier anpassen (oder per URL-Parameter überschreiben) ═══════════
+  //   Beispiel-iframe-URL:
+  //   einsatzgebiet-karte.html?basemap=voyager&stroke=%23e8ff00&fill=%235a0064&fillopacity=0.18&dash=6+6&badge=Wir+kommen+zu+dir
+  const CONFIG = {
+    basemap:     'osm',        // CARTO (positron/voyager/dark) verlangt jetzt API-Key → keyless OpenStreetMap als Default
+    stroke:      '#e8ff00',    // Randfarbe (Hex) — die Gebietsgrenze
+    weight:      3,            // Randstärke (px)
+    dash:        '',           // Rand gestrichelt, z.B. '6 6' — leer = durchgezogen
+    fill:        '#5a0064',    // Farbe der AUSSEN-Maske (alles außerhalb wird abgedunkelt)
+    fillOpacity: 0.45,         // Deckkraft der Außen-Maske 0–1
+    badge:       'Unser {Einsatzgebiet}',  // Text; {…} = Akzentfarbe · leer = kein Badge
+    badgeBg:     'rgba(90,0,100,.92)',
+    badgeFg:     '#ffffff',
+    badgeAccent: '#e8ff00',
+    zoomControl: true,         // Zoom-Buttons
+    scrollZoom:  false         // Scroll-Zoom erst nach Klick in die Karte
+  };
+  // ═════════════════════════════════════════════════════════════════════════════
+
+  // URL-Parameter überschreiben CONFIG (Farben mit oder ohne '#').
+  const q = new URLSearchParams(location.search);
+  const hex = v => v ? ('#' + String(v).replace(/^#/, '')) : v;
+  const P = {
+    basemap:     q.get('basemap')     || CONFIG.basemap,
+    stroke:      hex(q.get('stroke'))  || CONFIG.stroke,
+    weight:      +(q.get('weight')     || CONFIG.weight),
+    dash:        (q.get('dash') ?? CONFIG.dash).replace(/\+/g, ' '),
+    fill:        hex(q.get('fill'))    || CONFIG.fill,
+    fillOpacity: +(q.get('fillopacity') || CONFIG.fillOpacity),
+    badge:       q.has('badge') ? q.get('badge') : CONFIG.badge,
+    zoomControl: q.get('nozoom') ? false : CONFIG.zoomControl,
+    scrollZoom:  q.get('scrollzoom') ? true : CONFIG.scrollZoom
+  };
+
+  const BASEMAPS = {
+    'positron':          'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    'positron-nolabels': 'https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png',
+    'voyager':           'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    'dark':              'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    'osm':               'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+  };
+
+  // Einsatzgebiet = Vereinigung aller aktiven Fahrzeug-Gebiete (Snapshot).
+  // Neu erzeugen: SELECT ST_AsGeoJSON(ST_Union(area)) FROM service_areas WHERE is_active;
+  const EINSATZGEBIET = {"type":"Polygon","coordinates":[[[9.919222,53.630515],[9.930782,53.631712],[9.94503,53.640923],[9.962368,53.639702],[9.986143,53.63385],[9.995499,53.637718],[10.025024,53.635173],[10.035324,53.632018],[10.044937,53.612673],[10.047855,53.575538],[10.044336,53.564528],[10.027599,53.540664],[10.01833,53.534492],[9.988976,53.53842],[9.967775,53.544235],[9.954386,53.542807],[9.903831,53.541327],[9.853706,53.545612],[9.812851,53.552955],[9.798775,53.580684],[9.815598,53.59332],[9.832077,53.611248],[9.836025,53.62988],[9.823494,53.640873],[9.824696,53.65349],[9.85048,53.65866],[9.8714,53.65323],[9.87806,53.64572],[9.89489,53.63784],[9.89634,53.63514],[9.914037,53.640365],[9.919222,53.630515]]]};
+
+  // Badge setzen ({…} → Akzent) oder ausblenden
+  const badgeEl = document.getElementById('badge');
+  if (!P.badge) { badgeEl.style.display = 'none'; }
+  else {
+    badgeEl.innerHTML = P.badge.replace(/\{([^}]+)\}/g, '<b>$1</b>');
+    badgeEl.style.setProperty('--badge-bg', CONFIG.badgeBg);
+    badgeEl.style.setProperty('--badge-fg', CONFIG.badgeFg);
+    badgeEl.style.setProperty('--badge-accent', CONFIG.badgeAccent);
+  }
+
+  const map = L.map('map', { scrollWheelZoom: P.scrollZoom, zoomControl: P.zoomControl, attributionControl: true });
+  const isOsm = P.basemap === 'osm';
+  L.tileLayer(BASEMAPS[P.basemap] || BASEMAPS.positron, {
+    attribution: isOsm
+      ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: isOsm ? 'abc' : 'abcd', maxZoom: 19
+  }).addTo(map);
+
+  // ─── Stationäre Werkstatt — Marker mit Blitz-Emblem + Adress-Tooltip ─────────
+  const WERKSTATT = { lat: 53.5570740, lng: 9.9611002, adresse: 'Lerchenstraße 16, 22767 Hamburg' };
+  // Blitz-Pfad (`.cls-1`) aus wp-theme/radblitz/assets/images/logo.svg, Bbox 508.2 225.1 64.1 144.7
+  const blitzIcon = L.divIcon({
+    className: 'werkstatt-emblem',
+    iconSize: [40, 52], iconAnchor: [20, 50], tooltipAnchor: [0, -42],
+    html:
+      '<svg width="40" height="52" viewBox="0 0 40 52" xmlns="http://www.w3.org/2000/svg">' +
+        '<defs><filter id="wePin" x="-30%" y="-30%" width="160%" height="160%">' +
+          '<feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="rgba(0,0,0,.35)"/>' +
+        '</filter></defs>' +
+        '<path filter="url(#wePin)" fill="#5a0064" stroke="#fff" stroke-width="2.5" ' +
+          'd="M20 50C12 38 4 30 4 18A16 16 0 1 1 36 18C36 30 28 38 20 50Z"/>' +
+        '<svg x="11.5" y="8" width="17" height="20" viewBox="508.2 225.1 64.1 144.7">' +
+          '<path fill="#e8ff00" d="M570.5,276.4h-30.8l8.8-49c.2-1.3-.6-2.3-1.9-2.3h-23.1c-1.3,0-2.5,1-2.7,2.3l-12.4,70.1c-.2,1.3.6,2.3,1.9,2.3,0,0,23.5,0,23.5,0,0,0-13.7,69.2-13.7,69.3,0,.4.3.7.7.7s.7-.5.7-.5l50.2-90.9c.6-1.1,0-2-1.2-2"/>' +
+        '</svg>' +
+      '</svg>'
+  });
+  L.marker([WERKSTATT.lat, WERKSTATT.lng], { icon: blitzIcon, title: WERKSTATT.adresse, riseOnHover: true })
+    .bindTooltip(WERKSTATT.adresse, { className: 'we-tip', direction: 'top', opacity: 1 })
+    .addTo(map);
+
+  // ─── Adress-Suche: schneller Coverage-Check ──────────────────────────────────
+  // Prüft eine Adresse gegen das aktuell angezeigte Gebiet (coverageGeo). Geocoding
+  // via OSM/Nominatim (kostenlos, kein Key), Point-in-Polygon clientseitig — das
+  // Ergebnis stimmt damit immer mit der sichtbar gezeichneten Grenze überein.
+  let coverageGeo = null;   // wird in render() gesetzt
+  let checkMarker = null;
+  let lastAreaBounds = null; // für robustes Einpassen (iframe-Resize)
+
+  // Ray-Casting, unterstützt Polygon / MultiPolygon / Feature(Collection) inkl. Löcher.
+  function pointInRing(x, y, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function pointInPoly(x, y, rings) {
+    if (!rings.length || !pointInRing(x, y, rings[0])) return false;
+    for (let k = 1; k < rings.length; k++) if (pointInRing(x, y, rings[k])) return false; // Loch
+    return true;
+  }
+  function isCovered(lng, lat, geo) {
+    if (!geo) return false;
+    if (geo.type === 'FeatureCollection') return (geo.features || []).some(f => isCovered(lng, lat, f));
+    const g = geo.type === 'Feature' ? geo.geometry : geo;
+    if (!g) return false;
+    if (g.type === 'Polygon') return pointInPoly(lng, lat, g.coordinates);
+    if (g.type === 'MultiPolygon') return g.coordinates.some(poly => pointInPoly(lng, lat, poly));
+    return false;
+  }
+
+  // Ergebnis-Pin (grün = abgedeckt, rot = außerhalb)
+  function resultIcon(ok) {
+    const fill = ok ? '#2e9d54' : '#d23b3b';
+    return L.divIcon({
+      className: 'eg-pin', iconSize: [30, 40], iconAnchor: [15, 38], popupAnchor: [0, -34],
+      html: '<svg width="30" height="40" viewBox="0 0 30 40" xmlns="http://www.w3.org/2000/svg">' +
+        '<path fill="' + fill + '" stroke="#fff" stroke-width="2" d="M15 38C9 28 3 22 3 13A12 12 0 1 1 27 13C27 22 21 28 15 38Z"/>' +
+        '<circle cx="15" cy="13" r="4.5" fill="#fff"/></svg>'
+    });
+  }
+
+  // Geocoding via Nominatim; Region um das Gebiet wird als weiche Präferenz gesetzt.
+  function geocode(query) {
+    const u = new URL('https://nominatim.openstreetmap.org/search');
+    u.searchParams.set('format', 'jsonv2');
+    u.searchParams.set('limit', '1');
+    u.searchParams.set('countrycodes', 'de');
+    u.searchParams.set('addressdetails', '1');
+    u.searchParams.set('q', query);
+    try {
+      const b = L.geoJSON(coverageGeo).getBounds();
+      if (b.isValid()) u.searchParams.set('viewbox',
+        [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].join(','));
+    } catch (_) {}
+    return fetch(u, { headers: { 'Accept-Language': 'de' } })
+      .then(r => r.ok ? r.json() : [])
+      .then(a => (a && a[0]) ? {
+        lat: +a[0].lat, lng: +a[0].lon, label: a[0].display_name
+      } : null);
+  }
+
+  // Leaflet-Control (oben, zentriert)
+  const SearchControl = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const el = L.DomUtil.create('div', 'eg-search leaflet-bar');
+      el.innerHTML =
+        '<div class="eg-search__row">' +
+          '<svg class="eg-search__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>' +
+          '<input type="text" id="egq" placeholder="Adresse eingeben – im Gebiet?" autocomplete="off" aria-label="Adresse für Gebiets-Check">' +
+          '<button class="eg-search__btn" id="egbtn" type="button">Prüfen</button>' +
+        '</div>' +
+        '<div class="eg-search__result" id="egres" role="status" aria-live="polite"></div>';
+      // Karte nicht bewegen/zoomen, wenn im Feld getippt/geklickt wird
+      L.DomEvent.disableClickPropagation(el);
+      L.DomEvent.disableScrollPropagation(el);
+      const input = el.querySelector('#egq');
+      const btn   = el.querySelector('#egbtn');
+      const res   = el.querySelector('#egres');
+
+      function show(kind, title, addr) {
+        res.className = 'eg-search__result show ' + kind;
+        res.innerHTML = '<span class="rl"><span class="dot"></span>' + title + '</span>' +
+          (addr ? '<span class="addr">' + addr + '</span>' : '');
+      }
+
+      async function run() {
+        const q = input.value.trim();
+        if (q.length < 3) { show('warn', 'Bitte eine Adresse eingeben.'); input.focus(); return; }
+        btn.disabled = true; btn.classList.add('loading'); btn.textContent = '';
+        try {
+          const hit = await geocode(q);
+          if (!hit) { show('warn', 'Adresse nicht gefunden.', 'Bitte Straße, Nr. und Ort angeben.'); return; }
+          const ok = isCovered(hit.lng, hit.lat, coverageGeo);
+          if (checkMarker) map.removeLayer(checkMarker);
+          checkMarker = L.marker([hit.lat, hit.lng], { icon: resultIcon(ok), riseOnHover: true })
+            .addTo(map)
+            .bindPopup('<b style="font:600 13px Poppins,sans-serif;color:' + (ok ? '#217a40' : '#b32a2a') + '">' +
+              (ok ? '✓ Im Einsatzgebiet' : '✗ Außerhalb des Gebiets') + '</b><br>' +
+              '<span style="font:400 12px Poppins,sans-serif;color:#6b5b70">' + hit.label + '</span>');
+          map.setView([hit.lat, hit.lng], Math.max(map.getZoom(), 13), { animate: true });
+          checkMarker.openPopup();
+          show(ok ? 'ok' : 'no',
+               ok ? 'Diese Adresse liegt im Einsatzgebiet.' : 'Diese Adresse liegt außerhalb.',
+               hit.label);
+        } catch (e) {
+          show('warn', 'Prüfung momentan nicht möglich.', 'Bitte später erneut versuchen.');
+        } finally {
+          btn.disabled = false; btn.classList.remove('loading'); btn.textContent = 'Prüfen';
+        }
+      }
+      btn.addEventListener('click', run);
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+      return el;
+    }
+  });
+  map.addControl(new SearchControl());
+
+  // Alle Ringe des Gebiets als [lat,lng]-Arrays (für die invertierte Maske).
+  // Mit fill-rule evenodd wirken sie als Löcher; verschachtelte Löcher (Donut)
+  // werden dadurch automatisch korrekt behandelt.
+  function areaRingsLatLng(geo) {
+    const g = geo && (geo.type === 'Feature' ? geo.geometry : geo);
+    if (!g) return [];
+    const polys = g.type === 'Polygon' ? [g.coordinates]
+                : g.type === 'MultiPolygon' ? g.coordinates : [];
+    const out = [];
+    polys.forEach(poly => poly.forEach(ring => out.push(ring.map(([lng, lat]) => [lat, lng]))));
+    return out;
+  }
+
+  function render(geojson) {
+    coverageGeo = geojson;   // Polygon für den Adress-Check merken (= exakt das angezeigte Gebiet)
+
+    // Invertiertes Overlay: Weltfläche mit dem Gebiet als ausgestanztem Loch —
+    // innen frei, außen abgedunkelt. Grenze wird separat als Linie darübergelegt.
+    const holes = areaRingsLatLng(geojson);
+    if (holes.length) {
+      const world = [[85, -180], [85, 180], [-85, 180], [-85, -180]];
+      L.polygon([world, ...holes], {
+        stroke: false, fillColor: P.fill, fillOpacity: P.fillOpacity,
+        fillRule: 'evenodd', interactive: false
+      }).addTo(map);
+    }
+
+    const area = L.geoJSON(geojson, {
+      style: { color: P.stroke, weight: P.weight, opacity: 1, dashArray: P.dash || null, fill: false }
+    }).addTo(map);
+    try { lastAreaBounds = area.getBounds(); map.fitBounds(lastAreaBounds, { padding: [24, 24] }); }
+    catch (_) { map.setView([53.57, 9.92], 11); }
+    if (!P.scrollZoom) {
+      map.on('focus', () => map.scrollWheelZoom.enable());
+      map.on('blur',  () => map.scrollWheelZoom.disable());
+    }
+    // Robust gegen verzögerte Container-Größe (iframe-Embed): Größe neu messen und
+    // neu einpassen — aber nur solange der Nutzer noch keine Adresse geprüft hat.
+    const refit = () => {
+      map.invalidateSize();
+      if (lastAreaBounds && !checkMarker) {
+        try { map.fitBounds(lastAreaBounds, { padding: [24, 24] }); } catch (_) {}
+      }
+    };
+    setTimeout(refit, 200);
+    window.addEventListener('load', refit);
+    if (window.ResizeObserver) new ResizeObserver(refit).observe(document.getElementById('map'));
+  }
+
+  // Live aus der Datenbank laden (aktualisiert sich, wenn Gebiete im Backend
+  // geändert werden). Fallback auf den eingebetteten Snapshot, falls die Seite
+  // als lokale Datei / ohne Backend geöffnet wird.
+  if (location.protocol.startsWith('http')) {
+    fetch(location.pathname.replace(/\/$/, '') + '/data')
+      .then(r => r.ok ? r.json() : null)
+      .then(g => render(g || EINSATZGEBIET))
+      .catch(() => render(EINSATZGEBIET));
+  } else {
+    render(EINSATZGEBIET);
+  }
+</script>
+</body>
+</html>
