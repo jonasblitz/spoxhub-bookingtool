@@ -65,7 +65,9 @@ test('Verfügbarkeit kommt aus SpoxHub, Monat und Leistung übersetzt', async ()
 });
 
 test('Slots im HH:MM-Format', async () => {
-  const r = await fetch(`${base}/api/etermin/slots?date=2026-12-15&duration=90&services=recInsp&locationType=mobil&address=${encodeURIComponent('Teststr. 5, 10115 Berlin')}`);
+  const r = await fetch(`${base}/api/etermin/slots?date=2026-12-15&duration=90&services=recInsp&locationType=mobil`, {
+    headers: { 'X-Service-Address': encodeURIComponent('Teststr. 5, 10115 Berlin') }
+  });
   assert.deepEqual(await r.json(), [{ start: '09:00', end: '10:15', label: '09:00 Uhr' }]);
   assert.equal(last('/v1/booking/slots').query.address, 'Teststr. 5, 10115 Berlin');
 });

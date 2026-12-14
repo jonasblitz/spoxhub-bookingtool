@@ -7,13 +7,17 @@ const spoxhub = require('../lib/spoxhub-booking');
 /**
  * BOOKING_BACKEND=spoxhub: freie Tage und Slots kommen aus SpoxHub statt eTermin
  * (Adapter #8). Das Frontend schickt dafür `services=rec[:menge],…`,
- * `locationType` und `address` mit; im eTermin-Betrieb bleiben sie unbeachtet.
+ * `locationType` und die Adresse als Header `X-Service-Address` (nicht in der URL,
+ * damit sie nicht in Zugriffs-Logs landet); im eTermin-Betrieb bleiben sie unbeachtet.
  */
-function spoxhubPlace(q) {
+function spoxhubPlace(req) {
+  const raw = req.get('x-service-address') || '';
+  let address = '';
+  try { address = decodeURIComponent(raw); } catch { address = ''; }
   return {
-    items: spoxhub.parseCatalogServices(q.services),
-    locationType: q.locationType,
-    address: q.address
+    items: spoxhub.parseCatalogServices(req.query.services),
+    locationType: req.query.locationType,
+    address
   };
 }
 
@@ -83,7 +87,7 @@ router.get('/availability', async (req, res) => {
 
   if (spoxhub.isEnabled()) {
     try {
-      return res.json(await spoxhub.getMonthAvailability({ year, month, ...spoxhubPlace(req.query) }));
+      return res.json(await spoxhub.getMonthAvailability({ year, month, ...spoxhubPlace(req) }));
     } catch (err) {
       return spoxhubFail(res, err, 'Verfügbarkeit');
     }
@@ -148,7 +152,7 @@ router.get('/slots', async (req, res) => {
 
   if (spoxhub.isEnabled()) {
     try {
-      return res.json(await spoxhub.getDaySlots({ date, ...spoxhubPlace(req.query) }));
+      return res.json(await spoxhub.getDaySlots({ date, ...spoxhubPlace(req) }));
     } catch (err) {
       return spoxhubFail(res, err, 'Termine');
     }

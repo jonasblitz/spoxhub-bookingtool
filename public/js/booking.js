@@ -112,7 +112,9 @@ function updatePriceSummary() {
 
 /**
  * Zusatz-Query für das SpoxHub-Backend (BOOKING_BACKEND=spoxhub, #8): Katalog-
- * Leistungen mit Menge, Ort und Adresse. Im eTermin-Betrieb ignoriert der Server sie.
+ * Leistungen mit Menge und Ort. Im eTermin-Betrieb ignoriert der Server sie.
+ * Die Adresse geht als Header mit (getSpoxhubHeaders), damit sie nicht in
+ * Zugriffs-Logs landet.
  */
 function getSpoxhubQuery() {
   const services = (BookingState.get('selectedServices') || [])
@@ -122,10 +124,14 @@ function getSpoxhubQuery() {
   if (services.length > 0) params.set('services', services.join(','));
   const loc = BookingState.get('locationType');
   if (loc) params.set('locationType', loc);
-  const address = BookingState.get('address');
-  if (address && loc !== 'werkstatt') params.set('address', address);
   const q = params.toString();
   return q ? `&${q}` : '';
+}
+
+function getSpoxhubHeaders() {
+  const loc = BookingState.get('locationType');
+  const address = BookingState.get('address');
+  return address && loc !== 'werkstatt' ? { 'X-Service-Address': encodeURIComponent(address) } : {};
 }
 
 function getEterminServiceIds() {
@@ -172,7 +178,7 @@ async function loadMonthAvailability() {
     if (calIds.length > 0)      url += `&eligibleCalendarIds=${calIds.join(',')}`;
     if (serviceIds.length > 0)  url += `&serviceIds=${serviceIds.join(',')}`;
     url += getSpoxhubQuery();
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: getSpoxhubHeaders() });
     const data = await res.json();
 
     monthAvailability = {};
@@ -390,7 +396,7 @@ async function loadSlots(dateStr) {
     if (calIds.length > 0)      slotUrl += `&eligibleCalendarIds=${calIds.join(',')}`;
     if (serviceIds.length > 0)  slotUrl += `&serviceIds=${serviceIds.join(',')}`;
     slotUrl += getSpoxhubQuery();
-    const res = await fetch(slotUrl);
+    const res = await fetch(slotUrl, { headers: getSpoxhubHeaders() });
     const slots = await res.json();
 
     if (loading) loading.classList.add('hidden');

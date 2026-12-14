@@ -27,7 +27,7 @@ const corsMiddleware = cors({
     return cb(null, false);
   },
   credentials: false,
-  allowedHeaders: ['Content-Type', 'X-Plugin-Key'],
+  allowedHeaders: ['Content-Type', 'X-Plugin-Key', 'X-Service-Address'],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']
 });
 
