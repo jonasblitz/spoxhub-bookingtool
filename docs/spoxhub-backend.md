@@ -50,3 +50,13 @@ als Testbuchung (`is_test`) nach SpoxHub.
 
 `npm test` — Zuordnung, Zeitumrechnung, Buchungsdaten und der Ablauf
 Verfügbarkeit → Slots → Reservierung → Buchung gegen ein nachgebautes SpoxHub.
+
+## Schattenbetrieb (#7)
+
+`SPOXHUB_SHADOW=1` (mit `SPOXHUB_API_URL` und `SPOXHUB_API_KEY`, `BOOKING_BACKEND` bleibt
+`etermin`): Nach jeder Termin-Anzeige fragt der Server SpoxHub nach denselben Tagen und
+Uhrzeiten und schreibt die Unterschiede nach `data/spoxhub-shadow.jsonl`. Der Kunde bekommt
+unverändert die eTermin-Antwort und wartet nicht auf SpoxHub. Das Protokoll enthält keine
+Adresse und keine Kundendaten und hört bei 20 MB auf.
+
+Auswertung: `node scripts/spoxhub-shadow-report.js`. Aus: Variable entfernen, App neu starten.
