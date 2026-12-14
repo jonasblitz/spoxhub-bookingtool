@@ -106,8 +106,8 @@ test('HTTP-Fehler von SpoxHub wird nur protokolliert', async () => {
 
 test('mobil: Adresse geht an SpoxHub, aber nicht ins Protokoll', async () => {
   reply = json({ service_minutes: 60, slots: [{ start_local: '09:00' }] });
-  const q = new URLSearchParams({ date: '2099-03-06', duration: 75, eligibleCalendarIds: 2, services: 'recInsp', locationType: 'mobil', address: 'Teststr. 5, 20095 Hamburg' });
-  await (await fetch(`${base}/slots?${q}`)).json();
+  const q = new URLSearchParams({ date: '2099-03-06', duration: 75, eligibleCalendarIds: 2, services: 'recInsp', locationType: 'mobil' });
+  await (await fetch(`${base}/slots?${q}`, { headers: { 'X-Service-Address': encodeURIComponent('Teststr. 5, 20095 Hamburg') } })).json();
   const e = await waitForEntry();
   assert.equal(e.locationType, 'mobil');
   assert.equal(requests[0].url.searchParams.get('address'), 'Teststr. 5, 20095 Hamburg');

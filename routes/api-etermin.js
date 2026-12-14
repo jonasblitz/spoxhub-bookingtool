@@ -8,13 +8,17 @@ const shadow = require('../lib/spoxhub-shadow');
 /**
  * BOOKING_BACKEND=spoxhub: freie Tage und Slots kommen aus SpoxHub statt eTermin
  * (Adapter #8). Das Frontend schickt dafür `services=rec[:menge],…`,
- * `locationType` und `address` mit; im eTermin-Betrieb bleiben sie unbeachtet.
+ * `locationType` und die Adresse als Header `X-Service-Address` (nicht in der URL,
+ * damit sie nicht in Zugriffs-Logs landet); im eTermin-Betrieb bleiben sie unbeachtet.
  */
-function spoxhubPlace(q) {
+function spoxhubPlace(req) {
+  const raw = req.get('x-service-address') || '';
+  let address = '';
+  try { address = decodeURIComponent(raw); } catch { address = ''; }
   return {
-    items: spoxhub.parseCatalogServices(q.services),
-    locationType: q.locationType,
-    address: q.address
+    items: spoxhub.parseCatalogServices(req.query.services),
+    locationType: req.query.locationType,
+    address
   };
 }
 
@@ -84,7 +88,7 @@ router.get('/availability', async (req, res) => {
 
   if (spoxhub.isEnabled()) {
     try {
-      return res.json(await spoxhub.getMonthAvailability({ year, month, ...spoxhubPlace(req.query) }));
+      return res.json(await spoxhub.getMonthAvailability({ year, month, ...spoxhubPlace(req) }));
     } catch (err) {
       return spoxhubFail(res, err, 'Verfügbarkeit');
     }
@@ -135,7 +139,7 @@ router.get('/availability', async (req, res) => {
     const merged = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
     res.json(merged);
     // Schattenbetrieb (#7): nach der Antwort, ohne await, wirft nie.
-    shadow.compareMonth({ year, month, duration: dur, place: spoxhubPlace(req.query), eterminDays: merged });
+    shadow.compareMonth({ year, month, duration: dur, place: spoxhubPlace(req), eterminDays: merged });
   } catch (err) {
     console.error('eTermin availability error:', err.message);
     res.status(500).json({ error: 'Verfügbarkeit konnte nicht geladen werden.' });
@@ -151,7 +155,7 @@ router.get('/slots', async (req, res) => {
 
   if (spoxhub.isEnabled()) {
     try {
-      return res.json(await spoxhub.getDaySlots({ date, ...spoxhubPlace(req.query) }));
+      return res.json(await spoxhub.getDaySlots({ date, ...spoxhubPlace(req) }));
     } catch (err) {
       return spoxhubFail(res, err, 'Termine');
     }
@@ -198,7 +202,7 @@ router.get('/slots', async (req, res) => {
 
     const merged = [...slotMap.values()].sort((a, b) => a.start.localeCompare(b.start));
     res.json(merged);
-    shadow.compareSlots({ date, duration: dur, place: spoxhubPlace(req.query), eterminSlots: merged });
+    shadow.compareSlots({ date, duration: dur, place: spoxhubPlace(req), eterminSlots: merged });
   } catch (err) {
     console.error('eTermin slots error:', err.message);
     res.json(generateMockSlots(date, parseInt(duration) || 60));
