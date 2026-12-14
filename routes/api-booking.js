@@ -12,6 +12,7 @@ const superchat = require('../lib/superchat');
 const mailer = require('../lib/mailer');
 const incidentLog = require('../lib/incident-log');
 const bookingCore = require('../lib/booking-core');
+const spoxhub = require('../lib/spoxhub-booking');
 const {
   pickLeastBusyWorkshopCalendar,
   pickLeastBusyFromSet,
@@ -167,6 +168,150 @@ async function finalizeBookingIdempotent(state, opts) {
 }
 
 /**
+ * Buchung über SpoxHub (BOOKING_BACKEND=spoxhub, Adapter #8): der Hold aus
+ * /reserve-slot wird in Auftrag + Termin verwandelt. Kein eTermin-Termin, kein
+ * Auto-Pause-Sync und kein n8n-Order-Webhook (der legte bisher den SpoxHub-Auftrag
+ * aus der eTermin-Buchung an — das macht jetzt confirm selbst, sonst doppelt).
+ * Airtable-Protokoll, Kontakt-Webhook, Superchat, Newsletter und eigene Mail
+ * laufen wie im eTermin-Pfad. Zahlungen/Erstattung bleiben hier im Bookingtool.
+ */
+async function finalizeViaSpoxhub(state, { publicBase, notes, startDateTime, endDateTime, isDev }) {
+  const c = state.customer || {};
+  const slot = state.selectedSlot;
+  const base = (publicBase || '').replace(/\/$/, '');
+  const mediaUrls = [
+    ...(state.uploadedFiles || []).map(f => (f && f.filename ? `${base}/uploads/${f.filename}` : null)),
+    ...(state.problemMediaUrls || [])
+  ].filter(Boolean);
+
+  let data;
+  try {
+    const selections = await spoxhub.resolveSelections(state.selectedServices);
+    const confirmWith = holdId => spoxhub.confirm(spoxhub.buildConfirmPayload(state, {
+      holdId,
+      selections,
+      description: state.problemDescription,
+      mediaUrls,
+      // Vertrag /v1/booking/confirm: Gutschein statt Anzahlung = Testbuchung.
+      isTest: isDev || state.payment?.method === 'voucher'
+    }));
+    const newHold = async () => (await spoxhub.createHold({
+      slot, items: state.selectedServices, locationType: state.locationType, address: state.address
+    })).holdId;
+
+    let holdId = state.reservation?.id || null;
+    if (!holdId) holdId = await newHold();
+    try {
+      data = await confirmWith(holdId);
+    } catch (e) {
+      // Reservierung abgelaufen (410) oder unbekannt → einmal neu reservieren.
+      if (e.status !== 410 && e.status !== 404) throw e;
+      console.log(`[spoxhub] hold ${holdId} expired (${e.status}), re-holding slot`);
+      data = await confirmWith(await newHold());
+    }
+  } catch (err) {
+    if (err.status === 409) {
+      return await refundAwareSlotGone(state, 'Dieser Termin wurde leider gerade gebucht. Bitte wähle einen anderen.');
+    }
+    console.error('[spoxhub] booking error:', err.message);
+    const refund = await handleBookingFailureAfterPayment(state, `SpoxHub: ${err.message}`);
+    const baseMsg = 'Dein Termin konnte leider nicht erstellt werden';
+    let userError = `${baseMsg}. Bitte versuche es erneut oder kontaktiere uns telefonisch.`;
+    if (refund.status === 'refunded') {
+      userError = `${baseMsg}. Deine Anzahlung wurde automatisch zurückerstattet — sie sollte in 1–3 Werktagen auf deinem PayPal-Konto eingehen. Bitte versuche es noch einmal oder kontaktiere uns telefonisch.`;
+    } else if (refund.status === 'failed') {
+      userError = `${baseMsg}. Wir konnten deine Anzahlung nicht automatisch zurückerstatten und haben deinen Vorgang notiert — wir melden uns innerhalb eines Werktags telefonisch bei dir.`;
+    }
+    return { httpCode: 500, body: { success: false, error: userError, refundStatus: refund.status } };
+  }
+
+  const bookingId = data.order_number || data.order_id;
+  console.log(`[spoxhub] booked order ${bookingId} (appointment ${data.appointment_id}${data.replayed ? ', replayed' : ''})`);
+
+  // Airtable-Protokoll wie bisher; die eTermin-ID bleibt leer.
+  persistBookingToAirtable(state, null, { publicBase }).catch(e => console.error('[analytics] async error:', e.message));
+
+  if (c.mobil) {
+    const hasAltBilling = !!(c.rechnungStrasse || c.rechnungFirma);
+    webhook.postContactWebhook({
+      vorname:  c.vorname || '',
+      nachname: c.name    || '',
+      firma:    c.rechnungFirma || undefined,
+      telefon:  c.mobil,
+      email:    c.email || undefined,
+      ...(c.strasse || c.plz || c.ort
+        ? { zuhause: { strasse: c.strasse || '', plz: c.plz || '', ort: c.ort || '' } } : {}),
+      ...(hasAltBilling
+        ? { rechnung: { strasse: c.rechnungStrasse || '', plz: c.rechnungPlz || '', ort: c.rechnungOrt || '' } } : {})
+    }).catch(e => console.warn('[contact-webhook] async error:', e.message));
+  }
+
+  superchat.syncBooking({
+    firstName: c.vorname,
+    lastName:  c.name,
+    email:     c.email,
+    phone:     c.mobil,
+    bikeBrand: state.bike?.marke,
+    bikeModel: state.bike?.modell,
+    street:    c.strasse,
+    zip:       c.plz,
+    city:      c.ort,
+    noteContent: `📅 Neue Buchung über spoxhub.io/booking — Auftrag ${bookingId}, Termin ${startDateTime}\n\n${notes || ''}`
+  }).catch(e => console.error('[superchat] async error:', e.message));
+
+  if (state.newsletterOptIn && c.email) {
+    webhook.postNewsletterWebhook({
+      email:    c.email,
+      vorname:  c.vorname || '',
+      nachname: c.name    || '',
+      anrede:   c.anrede  || '',
+      telefon:  c.mobil   || '',
+      opt_in:   false,
+      tags:     ['buchung']
+    }).catch(e => console.error('[newsletter-webhook] async error:', e.message));
+  }
+
+  // Bestätigungsmail: SpoxHub verschickt noch keine (#1354), also die eigene.
+  const ownMail = await mailer.canSend().catch(() => false);
+  if (ownMail) {
+    mailer.sendBookingConfirmation({
+      to:           c.email,
+      bookingId,
+      salutation:   c.anrede,
+      firstName:    c.vorname,
+      lastName:     c.name,
+      start:        startDateTime,
+      end:          endDateTime,
+      locationType: state.locationType,
+      locationText: state.locationType === 'werkstatt'
+                      ? (process.env.WORKSHOP_ADDRESS || 'In unserer Werkstatt')
+                      : (bookingCore.buildAppointmentLocation(state) || state.address || ''),
+      services:     (state.pricing?.lineItems || state.selectedServices || [])
+                      .map(s => ({ name: s.name, price: s.price, quantity: s.quantity })),
+      total:        state.pricing?.total,
+      travelFee:    state.pricing?.travelFee,
+      depositAmount: state.payment?.amount,
+      vehicleLabel: state.vehicleType === 'ebike' ? 'E-Bike' : 'Cargobike',
+      bikeBrand:    state.bike?.marke,
+      bikeModel:    state.bike?.modell
+    }).catch(e => console.error('[mailer] confirmation async error:', e.message));
+  } else {
+    console.warn('[spoxhub] Mailer nicht eingerichtet — Kunde bekommt keine Bestätigungsmail');
+  }
+
+  if (state.sessionId) {
+    analytics.markCheckoutConverted(state.sessionId)
+      .catch(e => console.warn('[lead] markConverted error:', e.message));
+  }
+
+  return { httpCode: 200, body: {
+    success: true,
+    bookingId,
+    message: 'Buchung erfolgreich! Du erhältst in Kürze eine Bestätigung per E-Mail.'
+  } };
+}
+
+/**
  * Kernlogik einer Buchung — validiert, legt den eTermin-Termin an, persistiert
  * nach Airtable, feuert den n8n-Webhook. Gibt statt res.* ein { httpCode, body }
  * zurück, damit sowohl der /confirm-Endpoint als auch der PayPal-Capture-Handler
@@ -208,7 +353,7 @@ async function finalizeBooking(state, { publicBase } = {}) {
   const p = state.payment || {};
   if (p.method === 'voucher') {
     if (!voucher.isValidVoucher(p.code)) {
-      return res.status(400).json({ success: false, error: 'Gutscheincode ungültig.' });
+      return { httpCode: 400, body: { success: false, error: 'Gutscheincode ungültig.' } };
     }
     // Normalize so downstream code (etermin appattrib, Airtable) treats it
     // identically to a paid deposit. amount kommt aus Konfiguration.
@@ -221,7 +366,7 @@ async function finalizeBooking(state, { publicBase } = {}) {
     };
     state.depositPaid = true;
   } else if (!p.captureId || p.status !== 'completed') {
-    return res.status(400).json({ success: false, error: 'Anzahlung fehlt oder nicht bestätigt.' });
+    return { httpCode: 400, body: { success: false, error: 'Anzahlung fehlt oder nicht bestätigt.' } };
   }
 
   // ─── Build structured notes ──────────────────────────────────────────────
@@ -243,6 +388,11 @@ async function finalizeBooking(state, { publicBase } = {}) {
   const slot = state.selectedSlot;
   const startDateTime = `${slot.date} ${slot.start}`;
   const endDateTime = `${slot.date} ${slot.end}`;
+
+  // SpoxHub als Buchungs-Backend (Adapter #8) — kein eTermin-Termin.
+  if (spoxhub.isEnabled()) {
+    return finalizeViaSpoxhub(state, { publicBase: PUBLIC_BASE, notes, startDateTime, endDateTime, isDev: IS_DEV });
+  }
 
   // Try eTermin booking
   if (process.env.ETERMIN_PUBLIC_KEY && process.env.ETERMIN_PRIVATE_KEY) {
@@ -592,6 +742,22 @@ router.post('/reserve-slot', async (req, res) => {
     return res.status(400).json({ success: false, error: 'Slot-Daten unvollständig' });
   }
 
+  // SpoxHub: Reservierung ist ein Hold im Buchungskern (blockiert den Slot für alle
+  // Kanäle, nicht nur in diesem Prozess). reservationId = hold_id.
+  if (spoxhub.isEnabled()) {
+    const { services, locationType, address } = req.body || {};
+    try {
+      const h = await spoxhub.createHold({ slot, items: services, locationType, address });
+      return res.json({ success: true, reservationId: h.holdId, expiresAt: h.expiresAt, calendarId: null });
+    } catch (err) {
+      console.error('[spoxhub] hold error:', err.message);
+      if (err.status === 409) {
+        return res.status(409).json({ success: false, error: 'Dieser Termin ist leider nicht mehr frei. Bitte wähle einen anderen.' });
+      }
+      return res.status(502).json({ success: false, error: 'Slot konnte nicht reserviert werden. Bitte versuche es erneut.' });
+    }
+  }
+
   // Auflösung der konkreten Kalender-ID (gleiche Logik wie bisher):
   //   1. slot.calendarId direkt → genau dieser (Legacy / Single-Cal-Use Case)
   //   2. slot.eligibleCalendarIds → least-busy aus dem Set (Travel-Tie-Breaker)
@@ -651,9 +817,12 @@ router.post('/reserve-slot', async (req, res) => {
  * Release a previously held reservation (Memory-Store).
  * Idempotent — kein Fehler wenn die Reservierung schon weg/abgelaufen ist.
  */
-router.post('/release-slot', (req, res) => {
+router.post('/release-slot', async (req, res) => {
   const { reservationId } = req.body || {};
   if (!reservationId) return res.json({ success: true, released: false });
+  if (spoxhub.isEnabled()) {
+    return res.json({ success: true, released: await spoxhub.releaseHold(reservationId) });
+  }
   const released = reservations.release(reservationId);
   res.json({ success: true, released });
 });
