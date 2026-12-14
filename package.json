@@ -8,7 +8,8 @@
     "dev": "concurrently \"node --watch server.js\" \"npx tailwindcss -i ./src/input.css -o ./public/css/output.css --watch\"",
     "build:css": "npx tailwindcss -i ./src/input.css -o ./public/css/output.css --minify",
     "build:css:embed": "node scripts/build-embed-css.js",
-    "build": "npm run build:css && npm run build:css:embed"
+    "build": "npm run build:css && npm run build:css:embed",
+    "test": "node --test --test-force-exit \"test/**/*.test.js\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.108.2",

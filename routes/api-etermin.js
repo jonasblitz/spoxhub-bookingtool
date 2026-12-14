@@ -2,6 +2,26 @@ const express = require('express');
 const router = express.Router();
 const etermin = require('../lib/etermin');
 const { getActiveWorkshopCalendars, loadCalendars } = require('../lib/calendars');
+const spoxhub = require('../lib/spoxhub-booking');
+
+/**
+ * BOOKING_BACKEND=spoxhub: freie Tage und Slots kommen aus SpoxHub statt eTermin
+ * (Adapter #8). Das Frontend schickt dafür `services=rec[:menge],…`,
+ * `locationType` und `address` mit; im eTermin-Betrieb bleiben sie unbeachtet.
+ */
+function spoxhubPlace(q) {
+  return {
+    items: spoxhub.parseCatalogServices(q.services),
+    locationType: q.locationType,
+    address: q.address
+  };
+}
+
+function spoxhubFail(res, err, what) {
+  console.error(`[spoxhub] ${what} error:`, err.message);
+  const status = err.code === 'unbekannte_leistung' || err.status === 400 ? 400 : 502;
+  res.status(status).json({ error: `${what} konnte nicht geladen werden.` });
+}
 
 /**
  * Resolve the SET of calendar IDs to query.
@@ -61,6 +81,14 @@ router.get('/availability', async (req, res) => {
     return res.status(400).json({ error: 'Jahr und Monat erforderlich' });
   }
 
+  if (spoxhub.isEnabled()) {
+    try {
+      return res.json(await spoxhub.getMonthAvailability({ year, month, ...spoxhubPlace(req.query) }));
+    } catch (err) {
+      return spoxhubFail(res, err, 'Verfügbarkeit');
+    }
+  }
+
   if (!process.env.ETERMIN_PUBLIC_KEY || !process.env.ETERMIN_PRIVATE_KEY) {
     // Mock: weekdays available, weekends not
     const daysInMonth = new Date(parseInt(year), parseInt(month), 0).getDate();
@@ -116,6 +144,14 @@ router.get('/slots', async (req, res) => {
 
   if (!date) {
     return res.status(400).json({ error: 'Kein Datum angegeben' });
+  }
+
+  if (spoxhub.isEnabled()) {
+    try {
+      return res.json(await spoxhub.getDaySlots({ date, ...spoxhubPlace(req.query) }));
+    } catch (err) {
+      return spoxhubFail(res, err, 'Termine');
+    }
   }
 
   if (!process.env.ETERMIN_PUBLIC_KEY || !process.env.ETERMIN_PRIVATE_KEY) {

@@ -110,6 +110,24 @@ function updatePriceSummary() {
 // MONTH CALENDAR
 // ═══════════════════════════════════════════
 
+/**
+ * Zusatz-Query für das SpoxHub-Backend (BOOKING_BACKEND=spoxhub, #8): Katalog-
+ * Leistungen mit Menge, Ort und Adresse. Im eTermin-Betrieb ignoriert der Server sie.
+ */
+function getSpoxhubQuery() {
+  const services = (BookingState.get('selectedServices') || [])
+    .filter(s => s && s.id)
+    .map(s => (s.quantity > 1 ? `${s.id}:${s.quantity}` : s.id));
+  const params = new URLSearchParams();
+  if (services.length > 0) params.set('services', services.join(','));
+  const loc = BookingState.get('locationType');
+  if (loc) params.set('locationType', loc);
+  const address = BookingState.get('address');
+  if (address && loc !== 'werkstatt') params.set('address', address);
+  const q = params.toString();
+  return q ? `&${q}` : '';
+}
+
 function getEterminServiceIds() {
   const services = BookingState.get('selectedServices') || [];
   let ids = services.map(s => s.eterminId).filter(Boolean);
@@ -153,6 +171,7 @@ async function loadMonthAvailability() {
     let url = `${API_BASE}/api/etermin/availability?year=${year}&month=${m}&duration=${duration}`;
     if (calIds.length > 0)      url += `&eligibleCalendarIds=${calIds.join(',')}`;
     if (serviceIds.length > 0)  url += `&serviceIds=${serviceIds.join(',')}`;
+    url += getSpoxhubQuery();
     const res = await fetch(url);
     const data = await res.json();
 
@@ -370,6 +389,7 @@ async function loadSlots(dateStr) {
     let slotUrl = `${API_BASE}/api/etermin/slots?date=${dateStr}&duration=${duration}`;
     if (calIds.length > 0)      slotUrl += `&eligibleCalendarIds=${calIds.join(',')}`;
     if (serviceIds.length > 0)  slotUrl += `&serviceIds=${serviceIds.join(',')}`;
+    slotUrl += getSpoxhubQuery();
     const res = await fetch(slotUrl);
     const slots = await res.json();
 
@@ -458,6 +478,8 @@ async function confirmSlotAndAdvance() {
       body: JSON.stringify({
         slot,
         serviceIds,
+        // SpoxHub-Backend (#8): Katalog-Leistungen mit Menge
+        services: services.map(s => ({ id: s.id, quantity: s.quantity || 1 })),
         locationType: BookingState.get('locationType'),
         address: BookingState.get('address'),
         geoEligible
