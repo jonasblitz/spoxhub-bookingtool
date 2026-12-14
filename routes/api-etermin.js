@@ -3,6 +3,7 @@ const router = express.Router();
 const etermin = require('../lib/etermin');
 const { getActiveWorkshopCalendars, loadCalendars } = require('../lib/calendars');
 const spoxhub = require('../lib/spoxhub-booking');
+const shadow = require('../lib/spoxhub-shadow');
 
 /**
  * BOOKING_BACKEND=spoxhub: freie Tage und Slots kommen aus SpoxHub statt eTermin
@@ -133,6 +134,8 @@ router.get('/availability', async (req, res) => {
     }
     const merged = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
     res.json(merged);
+    // Schattenbetrieb (#7): nach der Antwort, ohne await, wirft nie.
+    shadow.compareMonth({ year, month, duration: dur, place: spoxhubPlace(req.query), eterminDays: merged });
   } catch (err) {
     console.error('eTermin availability error:', err.message);
     res.status(500).json({ error: 'Verfügbarkeit konnte nicht geladen werden.' });
@@ -195,6 +198,7 @@ router.get('/slots', async (req, res) => {
 
     const merged = [...slotMap.values()].sort((a, b) => a.start.localeCompare(b.start));
     res.json(merged);
+    shadow.compareSlots({ date, duration: dur, place: spoxhubPlace(req.query), eterminSlots: merged });
   } catch (err) {
     console.error('eTermin slots error:', err.message);
     res.json(generateMockSlots(date, parseInt(duration) || 60));

@@ -45,6 +45,7 @@ backup*/
 *.bak*
 data/reminders-sent.json
 data/incidents.jsonl
+data/spoxhub-shadow.jsonl
 *.sqlite
 # Generierte Auswertungen (Geschäftszahlen, nicht ins öffentliche Repo)
 scripts/analytics/auftraege.csv
