@@ -6,13 +6,27 @@ function formatPrice(cents) {
   return (cents || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 }
 
-// „ab “ vor Beträgen, wenn eine gewählte Leistung nur einen Mindestpreis hat.
-function minPrefix(flag) {
-  return flag ? 'ab ' : '';
+// Präfix für eine Position: „ab “ (Mindestpreis) oder „bis zu “ (Höchstpreis).
+// In der Inspektion enthaltene Positionen haben einen festen Preis.
+function linePrefix(s) {
+  if (!s || s.includedInInspektion) return '';
+  if (s.isMinimumPrice) return 'ab ';
+  if (s.isMaximumPrice) return 'bis zu ';
+  return '';
 }
 
-function hasMinimumPrice(services) {
-  return (services || []).some(s => s.isMinimumPrice && !s.includedInInspektion);
+// Präfix für den Gesamtbetrag: nur Mindestpreise → „ab“, nur Höchstpreise →
+// „bis zu“, beides gemischt → „ca.“.
+function totalPrefix(hasMin, hasMax) {
+  if (hasMin && hasMax) return 'ca. ';
+  if (hasMin) return 'ab ';
+  if (hasMax) return 'bis zu ';
+  return '';
+}
+
+function totalPrefixFor(services) {
+  const open = (services || []).filter(s => !s.includedInInspektion);
+  return totalPrefix(open.some(s => s.isMinimumPrice), open.some(s => s.isMaximumPrice));
 }
 
 function formatDuration(minutes) {
@@ -75,7 +89,7 @@ function updateSidebar() {
             </span>
             ${inspBadge}
           </span>
-          <span class="text-text-secondary whitespace-nowrap ml-2">${minPrefix(s.isMinimumPrice && !s.includedInInspektion)}${formatPrice(lineTotal)}</span>
+          <span class="text-text-secondary whitespace-nowrap ml-2">${linePrefix(s)}${formatPrice(lineTotal)}</span>
           <button type="button" onclick="removeService('${s.id}')"
                   class="ml-2 text-purple-400 hover:text-state-danger transition-colors flex-shrink-0 opacity-60 hover:opacity-100"
                   aria-label="${s.name} entfernen" title="Entfernen">
@@ -149,7 +163,7 @@ function updateSidebar() {
 
   const sbTotal = document.getElementById('sb-total');
   const sbTotalMobile = document.getElementById('sb-total-mobile');
-  const totalText = minPrefix(hasMinimumPrice(state.selectedServices)) + formatPrice(total);
+  const totalText = totalPrefixFor(state.selectedServices) + formatPrice(total);
   if (sbTotal) sbTotal.textContent = totalText;
   if (sbTotalMobile) sbTotalMobile.textContent = totalText;
 
@@ -197,7 +211,7 @@ function updateMobileDrawer(state) {
         <div class="flex items-center gap-2">
           <span class="w-1.5 h-1.5 rounded-full bg-neon-lime flex-shrink-0"></span>
           <span class="text-white flex-1 min-w-0 truncate">${label}</span>
-          <span class="text-text-secondary whitespace-nowrap">${minPrefix(s.isMinimumPrice && !s.includedInInspektion)}${formatPrice(lineTotal)}</span>
+          <span class="text-text-secondary whitespace-nowrap">${linePrefix(s)}${formatPrice(lineTotal)}</span>
           <button type="button" onclick="removeService('${s.id}')"
                   class="text-purple-400 hover:text-state-danger transition-colors flex-shrink-0 p-1 -m-1"
                   aria-label="${s.name} entfernen" title="Entfernen">
@@ -249,7 +263,7 @@ function updateMobileDrawer(state) {
     if (total > 0) {
       html += `<div class="flex justify-between text-lg font-bold mt-2">
         <span class="text-white">Gesamt</span>
-        <span class="text-neon-lime">${minPrefix(hasMinimumPrice(state.selectedServices))}${formatPrice(total)}</span>
+        <span class="text-neon-lime">${totalPrefixFor(state.selectedServices)}${formatPrice(total)}</span>
       </div>`;
     }
     html += `</div>`;
