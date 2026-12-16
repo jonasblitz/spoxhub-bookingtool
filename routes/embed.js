@@ -10,6 +10,7 @@
 const express = require('express');
 const router = express.Router();
 const pkg = require('../package.json');
+const { loadSites } = require('../lib/sites');
 
 // /embed/markup ─ HTML-Fragment ohne <html>/<body>.
 // Erwartet die gleichen Template-Variablen wie booking.ejs, weil
@@ -21,7 +22,8 @@ router.get('/markup', (req, res) => {
   res.render('embed', {
     paypalClientId: process.env.PAYPAL_CLIENT_ID || '',
     agbUrl: process.env.AGB_URL || 'https://spoxhub.io/agb',
-    privacyUrl: process.env.PRIVACY_URL || 'https://spoxhub.io/datenschutz'
+    privacyUrl: process.env.PRIVACY_URL || 'https://spoxhub.io/datenschutz',
+    sites: loadSites()
   });
 });
 
@@ -66,6 +68,7 @@ router.get('/config', (req, res) => {
       'js/auth.js',           // NACH state.js, VOR analytics.js (das den Token nutzen kann)
       'js/analytics.js',
       'js/sidebar-updater.js',
+      'js/sites.js',
       'js/geo.js',
       'js/brands.js',
       'js/leasing.js',

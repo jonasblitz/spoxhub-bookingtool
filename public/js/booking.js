@@ -124,6 +124,8 @@ function getSpoxhubQuery() {
   if (services.length > 0) params.set('services', services.join(','));
   const loc = BookingState.get('locationType');
   if (loc) params.set('locationType', loc);
+  const site = BookingState.get('site');
+  if (site) params.set('site', site);
   const q = params.toString();
   return q ? `&${q}` : '';
 }
@@ -488,6 +490,7 @@ async function confirmSlotAndAdvance() {
         services: services.map(s => ({ id: s.id, quantity: s.quantity || 1 })),
         locationType: BookingState.get('locationType'),
         address: BookingState.get('address'),
+        site: BookingState.get('site'),
         geoEligible
       })
     });
@@ -651,7 +654,8 @@ function renderConfirmationSummary() {
   const locEl = document.getElementById('summary-location-text');
   if (locEl) {
     if (loc === 'werkstatt') {
-      locEl.textContent = 'In unserer Werkstatt (Lerchenstraße 16, 22767 Hamburg)';
+      const addr = window.currentSite?.()?.workshopAddress;
+      locEl.textContent = addr ? `In unserer Werkstatt (${addr})` : 'In unserer Werkstatt';
     } else if (address) {
       locEl.textContent = `Mobiler Service — ${address}`;
     } else {

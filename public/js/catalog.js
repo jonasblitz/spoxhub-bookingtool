@@ -554,6 +554,7 @@ async function recalculatePricing() {
     vehicleType: BookingState.get('vehicleType') || 'ebike',
     bidexClass: BookingState.get('bidexClass'),
     locationType: BookingState.get('locationType'),
+    site: BookingState.get('site'),
     travelTimeMinutes: BookingState.get('geoResult')?.travelTimeMinutes,
     // Rabatt-Gutschein (z. B. HERBSTBLITZ26) mitschicken → Server rechnet den
     // Rabatt in die Summe (nur wenn die Bedingung erfüllt ist, z. B. Inspektion).
@@ -604,7 +605,8 @@ window.recalculatePricing = recalculatePricing;
 async function loadCatalog() {
   const vehicleType = BookingState.get('vehicleType') || 'ebike';
   try {
-    const res = await fetch(`${API_BASE}/api/catalog/${vehicleType}`);
+    const site = BookingState.get('site');
+    const res = await fetch(`${API_BASE}/api/catalog/${vehicleType}` + (site ? `?site=${encodeURIComponent(site)}` : ''));
     catalogData = await res.json();
   } catch (err) {
     console.error('Catalog load error:', err);
@@ -635,8 +637,9 @@ async function onEnterRepairCatalog() {
 }
 
 // Reload catalog when vehicleType changes
+// Standort (#16) bestimmt Angebot und Preise → wie beim Fahrzeugtyp neu laden.
 BookingState.subscribe((key) => {
-  if (key === 'vehicleType') {
+  if (key === 'vehicleType' || key === 'site') {
     BookingState.set('selectedServices', []);
     BookingState.set('pricing', null);
     loadCatalog();

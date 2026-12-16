@@ -12,8 +12,14 @@
 
 const FLOW_SCREENS = [
   // Phase 1 — Was & Wo
+  // Stadt zuerst (#16). Per Link/Embed vorgegeben (?standort=…) → übersprungen.
+  { id: 'site',              autoAdvance: true,
+    show: () => !BookingState.get('siteLocked'),
+    validate: () => window.validateSite?.() ?? true },
+
   { id: 'location-type',     autoAdvance: true,
-    validate: () => !!BookingState.get('locationType') || 'Bitte wähle einen Standort.' },
+    onEnter: () => window.applySiteToLocationScreen?.(),
+    validate: () => !!BookingState.get('locationType') || 'Bitte wähle, wo der Termin stattfinden soll.' },
 
   { id: 'address',
     show: () => ['mobil', 'anderer_ort'].includes(BookingState.get('locationType')),
@@ -292,7 +298,11 @@ window.addEventListener('popstate', () => {
 document.addEventListener('DOMContentLoaded', () => {
   const params = new URLSearchParams(window.location.search);
   const startId = params.get('s');
-  const startIdx = startId ? flowIndexById(startId) : 0;
+  let startIdx = startId ? flowIndexById(startId) : 0;
+  // Ohne ?s= beim ersten sichtbaren Screen starten (z. B. Stadt per ?standort= vorgegeben).
+  if (!startId) {
+    while (FLOW_SCREENS[startIdx + 1] && FLOW_SCREENS[startIdx].show && !FLOW_SCREENS[startIdx].show()) startIdx++;
+  }
   flowCurrentIndex = Math.max(0, startIdx);
   flowHistory = [flowCurrentIndex];
   flowShow(flowCurrentIndex, 'forward');

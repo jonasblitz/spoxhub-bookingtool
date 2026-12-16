@@ -1,0 +1,27 @@
+<%# Erste Auswahl: Stadt (Mehrstandort, #16). Liste aus data/sites.json (lib/sites.js). %>
+<section class="screen-panel is-hidden" data-screen="site">
+  <h2 class="screen-panel__question">Wo bist du?</h2>
+  <p class="screen-panel__hint">Wähle die Stadt, in der wir uns um dein Rad kümmern sollen.</p>
+
+  <div class="grid grid-cols-1 gap-3">
+    <% (typeof sites !== 'undefined' ? sites : []).forEach(function (s) { %>
+    <button type="button" class="location-card site-card !flex-row !text-left !p-5 !gap-4"
+            data-site="<%= s.code %>"
+            data-name="<%= s.name %>"
+            data-online="<%= s.onlineBooking ? '1' : '0' %>"
+            data-modes="<%= s.modes.join(',') %>"
+            data-address="<%= s.workshopAddress || '' %>"
+            onclick="chooseSite(this)">
+      <span class="flex-1">
+        <span class="location-card__label !text-left block"><%= s.name %></span>
+        <% if (s.subtitle) { %><span class="location-card__sub !text-left block"><%= s.subtitle %></span><% } %>
+      </span>
+    </button>
+    <% }) %>
+  </div>
+
+  <div id="site-closed" class="hidden mt-4 bg-purple-800 border border-state-warning rounded-xl p-5 text-sm" role="status" aria-live="polite">
+    <p class="font-semibold" id="site-closed-title"></p>
+    <p class="mt-1 text-text-muted">Die Online-Buchung kommt bald. Bis dahin melde dich gern telefonisch oder per WhatsApp bei uns, dann finden wir zusammen einen Termin.</p>
+  </div>
+</section>

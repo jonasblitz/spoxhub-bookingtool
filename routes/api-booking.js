@@ -13,6 +13,7 @@ const mailer = require('../lib/mailer');
 const incidentLog = require('../lib/incident-log');
 const bookingCore = require('../lib/booking-core');
 const spoxhub = require('../lib/spoxhub-booking');
+const { resolveSite, checkBookable } = require('../lib/sites');
 const {
   pickLeastBusyWorkshopCalendar,
   pickLeastBusyFromSet,
@@ -196,7 +197,7 @@ async function finalizeViaSpoxhub(state, { publicBase, notes, startDateTime, end
       isTest: isDev || state.payment?.method === 'voucher'
     }));
     const newHold = async () => (await spoxhub.createHold({
-      slot, items: state.selectedServices, locationType: state.locationType, address: state.address
+      slot, items: state.selectedServices, locationType: state.locationType, address: state.address, site: state.site
     })).holdId;
 
     let holdId = state.reservation?.id || null;
@@ -330,6 +331,14 @@ async function finalizeBooking(state, { publicBase } = {}) {
   if (!state.selectedServices || state.selectedServices.length === 0) {
     return { httpCode: 400, body: { success: false, error: 'Keine Leistungen gewählt' } };
   }
+
+  // Mehrstandort (#16): Standort auflösen (leer = Standard-Standort) und prüfen,
+  // ob dort online gebucht werden darf. Danach trägt state.site immer das Kürzel.
+  const bookable = checkBookable(state.site, state.locationType);
+  if (bookable !== true) {
+    return { httpCode: 400, body: { success: false, error: bookable } };
+  }
+  state.site = resolveSite(state.site).code;
 
   // Aufbau-Termine sind ausschließlich in der Werkstatt möglich.
   if (state.serviceType === 'aufbau' && state.locationType !== 'werkstatt') {
@@ -744,10 +753,15 @@ router.post('/reserve-slot', async (req, res) => {
 
   // SpoxHub: Reservierung ist ein Hold im Buchungskern (blockiert den Slot für alle
   // Kanäle, nicht nur in diesem Prozess). reservationId = hold_id.
+  // Mehrstandort (#16): nur an Standorten mit Online-Buchung und angebotener Terminart.
+  const bookable = checkBookable(req.body?.site, req.body?.locationType);
+  if (bookable !== true) return res.status(400).json({ success: false, error: bookable });
+
   if (spoxhub.isEnabled()) {
     const { services, locationType, address } = req.body || {};
+    const site = resolveSite(req.body?.site).code;
     try {
-      const h = await spoxhub.createHold({ slot, items: services, locationType, address });
+      const h = await spoxhub.createHold({ slot, items: services, locationType, address, site });
       return res.json({ success: true, reservationId: h.holdId, expiresAt: h.expiresAt, calendarId: null });
     } catch (err) {
       console.error('[spoxhub] hold error:', err.message);

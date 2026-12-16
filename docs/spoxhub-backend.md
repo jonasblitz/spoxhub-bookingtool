@@ -60,3 +60,29 @@ unverändert die eTermin-Antwort und wartet nicht auf SpoxHub. Das Protokoll ent
 Adresse und keine Kundendaten und hört bei 20 MB auf.
 
 Auswertung: `node scripts/spoxhub-shadow-report.js`. Aus: Variable entfernen, App neu starten.
+
+## Mehrstandort: Stadtwahl, Marken und Preise je Standort (#16, #17)
+
+**Stadtwahl.** Erste Frage im Ablauf ist die Stadt. Die Liste steht in `data/sites.json`
+(`code` = Standort-Kürzel in SpoxHub, `onlineBooking`, angebotene Terminarten `modes`,
+`workshopAddress`). Standorte mit `onlineBooking: false` (derzeit Bremen und Syke) werden
+angezeigt, buchen aber nicht: Hinweis statt Weiter, keine freien Termine, Reservierung und
+Buchung lehnt der Server ab. Vorgabe per Link oder Einbettung: `?standort=hamburg` bzw.
+`window.SPOXHUB_SITE` – dann entfällt die Frage. Ohne Standort (alte Sitzungen, Frontdesk)
+gilt der Standard-Standort Hamburg.
+
+Der Standort geht als `site` an SpoxHub: bei `availability`, `slots`, `holds` und
+`confirm` (auch im Schattenbetrieb). Gegenstück: Spoxhub/spoxhub#1784, #1785.
+
+**Marken und Preise aus SpoxHub.** `SPOXHUB_MASTERDATA=1` (mit `SPOXHUB_API_URL`,
+`SPOXHUB_API_KEY`, unabhängig von `BOOKING_BACKEND`):
+
+| Was | Quelle mit Schalter | Rückfall |
+|---|---|---|
+| Marken, Sperre, Spezialisierung | `GET /v1/booking/brands?site=` (Spoxhub/spoxhub#1787) | Airtable „Marken“ |
+| Preise und Angebot je Leistung | `GET /v1/booking/services?site=` (Spoxhub/spoxhub#1788) | Airtable „Preisliste“ |
+
+Übernommen wird nur eine Antwort, die `site` zurückgibt; solange SpoxHub die Endpunkte
+nicht kennt oder nicht erreichbar ist, bleibt alles wie bisher. Leistungen, die SpoxHub für
+den Standort nicht liefert, fallen aus dem Katalog. Texte, Kategorien und Reihenfolge
+kommen weiter aus Airtable. Cache je Standort 5 Minuten.
