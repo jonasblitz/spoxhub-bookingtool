@@ -31,7 +31,7 @@ function onBrandInput(el) {
     return;
   }
 
-  if (!allBrands) {
+  if (!allBrands || allBrandsSite !== (BookingState.get('site') || '')) {
     loadBrandsData().then(() => onBrandInput(el));
     return;
   }
