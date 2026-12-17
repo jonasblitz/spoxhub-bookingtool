@@ -214,7 +214,7 @@ function renderInspektionOptions() {
     return `<div class="svc-card${isSel ? ' selected' : ''}" data-leistung="${l.id}" data-erst="${l.isErstinspektion ? '1' : '0'}" onclick="pickInspektion('${l.id}')">
       <div class="svc-card__header">
         <span class="svc-card__name">${l.name}</span>
-        <span class="svc-card__price">${formatLeistungPrice(l.priceWork ?? l.price)} €</span>
+        <span class="svc-card__price">${pricePrefix(l)}${formatLeistungPrice(l.priceWork ?? l.price)} €</span>
       </div>
       <div class="svc-card__meta">${l.duration} Minuten${l.materialkosten ? ` · zzgl. ca. ${formatLeistungPrice(l.materialkosten)} € Material` : ''}</div>
       ${descHtml}
@@ -233,6 +233,8 @@ function selectInspektionLeistung(opt) {
     bereich: 'Inspektion',
     price: opt.price,
     duration: opt.duration,
+    isMinimumPrice: !!opt.isMinimumPrice,
+    isMaximumPrice: !!opt.isMaximumPrice,
     eterminId: opt.eterminId || null,
     isErstinspektion: !!opt.isErstinspektion
   });
@@ -321,7 +323,7 @@ function renderAccordion() {
                    ${cardOnClick}>
         <div class="svc-card__header">
           <span class="svc-card__name">${l.name}</span>
-          <span class="svc-card__price">${displayPrice} €</span>
+          <span class="svc-card__price">${pricePrefix(l)}${displayPrice} €</span>
         </div>
         <div class="svc-card__meta">${l.duration} Minuten${materialHint}</div>
         ${descHtml}
@@ -388,6 +390,8 @@ function toggleLeistung(leistungId) {
         duration: calcLineDuration(leistung, 1), // line duration
         quantity: 1,
         maxQuantity: leistung.maxQuantity || 1,
+        isMinimumPrice: !!leistung.isMinimumPrice,
+        isMaximumPrice: !!leistung.isMaximumPrice,
         eterminId: leistung.eterminId || null
       });
     }
@@ -418,7 +422,7 @@ function updateCardUI(leistungId) {
     const totalDuration = calcLineDuration(leistung, previewQty);
 
     const priceEl = card.querySelector('.svc-card__price');
-    if (priceEl) priceEl.textContent = formatLeistungPrice(workPrice) + ' €';
+    if (priceEl) priceEl.textContent = pricePrefix(leistung) + formatLeistungPrice(workPrice) + ' €';
 
     const metaEl = card.querySelector('.svc-card__meta');
     if (metaEl) {
@@ -495,6 +499,8 @@ function changeQty(leistungId, delta) {
       duration: calcLineDuration(leistung, 1),
       quantity: 1,
       maxQuantity: leistung.maxQuantity || 1,
+      isMinimumPrice: !!leistung.isMinimumPrice,
+      isMaximumPrice: !!leistung.isMaximumPrice,
       eterminId: leistung.eterminId || null
     });
   } else {
@@ -532,6 +538,15 @@ function updateRepairNextButton() {
 // ═══════════════════════════════════════════
 // PRICING
 // ═══════════════════════════════════════════
+
+// „ab “ vor Mindestpreisen (Airtable „Mindestpreis“), „bis zu “ vor Höchstpreisen
+// (Airtable „Hoechstpreis“). Die Beschreibung nennt, wovon der Betrag abhängt.
+function pricePrefix(l) {
+  if (!l) return '';
+  if (l.isMinimumPrice) return 'ab ';
+  if (l.isMaximumPrice) return 'bis zu ';
+  return '';
+}
 
 function formatLeistungPrice(price) {
   return price.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -586,6 +601,8 @@ async function recalculatePricing() {
         duration: item.duration,
         quantity: item.quantity || s.quantity || 1,
         maxQuantity: item.maxQuantity || s.maxQuantity || 1,
+        isMinimumPrice: !!item.isMinimumPrice,
+        isMaximumPrice: !!item.isMaximumPrice,
         eterminId: item.eterminId || s.eterminId || null,
         includedInInspektion: !!item.includedInInspektion
       };

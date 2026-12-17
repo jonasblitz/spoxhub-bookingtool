@@ -714,7 +714,10 @@
   transition: max-height 250ms ease, opacity 250ms ease;
 }
 
-.svc-card:hover .svc-card__tooltip {
+/* Ausgewählt: Beschreibung offen lassen — auf dem Handy gibt es kein Hover,
+   und dort stehen die möglichen Zusatzarbeiten zum „ab“-Preis. */
+.svc-card:hover .svc-card__tooltip,
+.svc-card.selected .svc-card__tooltip {
   max-height: 160px;
   opacity: 1;
 }

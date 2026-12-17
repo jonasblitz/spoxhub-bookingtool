@@ -232,11 +232,10 @@ function mergeAppointment(apt, calendarName, enrichment) {
     services: af.Services || apt.ServicesText || null,
     serviceIds: af.ServiceIDs || null,
     problemDescription: af.ProblemDescription || null,
-    // Notizfeld (u. a. Block der Online-Buchung mit KUNDE/SERVICE-ORT); SpoxHub liest es aus.
-    notes: apt.Notes || null,
     locationType: af.LocationType || null,
     address: af.Address || apt.Street || null,
-    // Roher eTermin-Notiztext (Zufahrtshinweise, Telefonbuchungen) — SpoxHub #925.
+    // Roher eTermin-Notiztext (Zufahrtshinweise, Telefonbuchungen, Block der
+    // Online-Buchung mit KUNDE/SERVICE-ORT) — SpoxHub #925, #1465.
     notes: apt.Notes || null,
 
     // Pricing
