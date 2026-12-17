@@ -163,7 +163,7 @@ function updatePriceSummary() {
       : '';
     return `<div class="price-line">
       <span class="price-line__label">${label}${badge}</span>
-      <span class="price-line__value">${formatPrice(item.price)}</span>
+      <span class="price-line__value">${linePrefix(item)}${formatPrice(item.price)}</span>
     </div>`;
   }).join('');
 
@@ -190,7 +190,7 @@ function updatePriceSummary() {
   }
 
   linesEl.innerHTML = html;
-  if (totalEl) totalEl.textContent = formatPrice(pricing.total);
+  if (totalEl) totalEl.textContent = totalPrefix(pricing.hasMinimumPrice, pricing.hasMaximumPrice) + formatPrice(pricing.total);
 }
 
 // ═══════════════════════════════════════════
