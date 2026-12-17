@@ -139,6 +139,11 @@ function bookingIdempotencyKey(state) {
   const p = state && state.payment ? state.payment : {};
   if (p.orderId) return 'order:' + p.orderId;
   if (p.method === 'voucher' && p.code) return 'voucher:' + String(p.code).toUpperCase();
+  // Werkstatt-Tagestermin ohne Zahlung: Sitzung bzw. E-Mail + Abgabetag (Doppelklick, Retry).
+  if (state && state.locationType === 'werkstatt' && state.selectedSlot?.date) {
+    const who = state.sessionId || String(state.customer?.email || '').trim().toLowerCase();
+    if (who) return `dropoff:${who}:${state.selectedSlot.date}`;
+  }
   return null; // Mock/kein Payment — keine Dedup nötig
 }
 
@@ -228,6 +233,64 @@ async function finalizeViaSpoxhub(state, { publicBase, notes, startDateTime, end
 
   const bookingId = data.order_number || data.order_id;
   console.log(`[spoxhub] booked order ${bookingId} (appointment ${data.appointment_id}${data.replayed ? ', replayed' : ''})`);
+  return afterSpoxhubBooking(state, bookingId, { publicBase, notes, startDateTime, endDateTime });
+}
+
+/**
+ * Werkstatt-Tagestermin: Abgabetag in SpoxHub buchen (POST /v1/booking/drop-off).
+ * Keine Uhrzeit, keine Reservierung, keine Anzahlung → nichts zu erstatten.
+ */
+async function finalizeDropOff(state, { publicBase }) {
+  const slot = state.selectedSlot || {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(slot.date || ''))) {
+    return { httpCode: 400, body: { success: false, error: 'Kein Abgabetag gewählt' } };
+  }
+  state.selectedSlot = { ...slot, dayBooking: true };
+  state.payment = null;
+  const isDev = (process.env.APP_ENV || 'prod') === 'dev';
+  const base = (publicBase || '').replace(/\/$/, '');
+  const mediaUrls = [
+    ...(state.uploadedFiles || []).map(f => (f && f.filename ? `${base}/uploads/${f.filename}` : null)),
+    ...(state.problemMediaUrls || [])
+  ].filter(Boolean);
+
+  let data;
+  try {
+    const selections = await spoxhub.resolveSelections(state.selectedServices);
+    data = await spoxhub.dropOff(spoxhub.buildDropOffPayload(state, {
+      selections, description: state.problemDescription, mediaUrls, isTest: isDev,
+      idempotencyKey: bookingIdempotencyKey(state)
+    }));
+  } catch (err) {
+    console.error('[spoxhub] drop-off error:', err.message);
+    const error = err.status === 409
+      ? 'Dieser Tag ist leider gerade ausgebucht. Bitte wähle einen anderen.'
+      : 'Dein Termin konnte leider nicht erstellt werden. Bitte versuche es erneut oder kontaktiere uns telefonisch.';
+    return { httpCode: err.status === 409 ? 409 : 500, body: { success: false, error } };
+  }
+
+  const bookingId = data.order_number || data.order_id;
+  console.log(`[spoxhub] drop-off ${bookingId} am ${data.date || slot.date}${data.replayed ? ' (replayed)' : ''}`);
+  const site = resolveSite(state.site);
+  const from = slot.dropOffFrom || '08:00';
+  const to = slot.dropOffTo || '18:00';
+  const notes = buildEterminNotes(state, { publicBase });
+  const result = await afterSpoxhubBooking(state, bookingId, {
+    publicBase, notes,
+    startDateTime: `${slot.date} ${from}`,
+    endDateTime: `${slot.date} ${to}`,
+    returnFrom: data.return_from || slot.returnFrom || null
+  });
+  if (result.body) result.body.site = site.code;
+  return result;
+}
+
+/**
+ * Nach einer Buchung in SpoxHub (Termin oder Abgabetag): Airtable-Protokoll,
+ * Kontakt-Webhook, Superchat, Newsletter, Bestätigungsmail, Analytics.
+ */
+async function afterSpoxhubBooking(state, bookingId, { publicBase, notes, startDateTime, endDateTime, returnFrom = null }) {
+  const c = state.customer || {};
 
   // Airtable-Protokoll wie bisher; die eTermin-ID bleibt leer.
   persistBookingToAirtable(state, null, { publicBase }).catch(e => console.error('[analytics] async error:', e.message));
@@ -285,13 +348,15 @@ async function finalizeViaSpoxhub(state, { publicBase, notes, startDateTime, end
       end:          endDateTime,
       locationType: state.locationType,
       locationText: state.locationType === 'werkstatt'
-                      ? (process.env.WORKSHOP_ADDRESS || 'In unserer Werkstatt')
+                      ? (resolveSite(state.site)?.workshopAddress || process.env.WORKSHOP_ADDRESS || 'In unserer Werkstatt')
                       : (bookingCore.buildAppointmentLocation(state) || state.address || ''),
       services:     (state.pricing?.lineItems || state.selectedServices || [])
                       .map(s => ({ name: s.name, price: s.price, quantity: s.quantity })),
       total:        state.pricing?.total,
       travelFee:    state.pricing?.travelFee,
       depositAmount: state.payment?.amount,
+      dropOff:      !!state.selectedSlot?.dayBooking,
+      returnFrom,
       vehicleLabel: state.vehicleType === 'ebike' ? 'E-Bike' : 'Cargobike',
       bikeBrand:    state.bike?.marke,
       bikeModel:    state.bike?.modell
@@ -355,6 +420,11 @@ async function finalizeBooking(state, { publicBase } = {}) {
 
   // Fahrradmarke ist optional (User kann ohne Marke buchen).
   const b = state.bike || {};
+
+  // Werkstatt-Tagestermin (Abgabetag über SpoxHub): ohne Anzahlung, ohne eTermin.
+  if (state.locationType === 'werkstatt' && resolveSite(state.site).dayBooking) {
+    return finalizeDropOff(state, { publicBase });
+  }
 
   // Payment validation — either a real PayPal capture OR a valid voucher code.
   // The voucher path skips PayPal entirely (no money flow), but still requires
@@ -721,6 +791,25 @@ async function finalizeBooking(state, { publicBase } = {}) {
 // Client-Confirm nach erfolgter Anzahlung. Delegiert an die idempotente
 // Finalisierung — falls der PayPal-Capture-Handler die Buchung schon angelegt
 // hat, kommt hier nur das gecachte Ergebnis zurück (kein Doppel-Termin).
+/**
+ * GET /api/booking/drop-off-days?year&month&site&services — Werkstatt-Tagestermine:
+ * freie Abgabetage eines Monats aus SpoxHub (Tageskapazität je Standort).
+ */
+router.get('/drop-off-days', async (req, res) => {
+  const { year, month } = req.query;
+  if (!year || !month) return res.status(400).json({ error: 'Jahr und Monat erforderlich' });
+  const site = resolveSite(req.query.site);
+  if (!site || !site.dayBooking || checkBookable(site.code, 'werkstatt') !== true) return res.json([]);
+  try {
+    res.json(await spoxhub.getDropOffDays({
+      year, month, site: site.code, items: spoxhub.parseCatalogServices(req.query.services)
+    }));
+  } catch (err) {
+    console.error('[spoxhub] drop-off-days error:', err.message);
+    res.status(502).json({ error: 'Freie Tage konnten nicht geladen werden.' });
+  }
+});
+
 router.post('/confirm', async (req, res) => {
   try {
     const state = req.body;

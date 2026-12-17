@@ -1,5 +1,6 @@
 <%# Erste Auswahl: Stadt (Mehrstandort, #16). Liste aus data/sites.json (lib/sites.js). %>
-<section class="screen-panel is-hidden" data-screen="site">
+<section class="screen-panel is-hidden" data-screen="site"
+         data-repair-service="<%= typeof repairServiceId !== 'undefined' ? repairServiceId : '' %>">
   <h2 class="screen-panel__question">Wo bist du?</h2>
   <p class="screen-panel__hint">Wähle die Stadt, in der wir uns um dein Rad kümmern sollen.</p>
 
@@ -11,6 +12,7 @@
             data-online="<%= s.onlineBooking ? '1' : '0' %>"
             data-modes="<%= s.modes.join(',') %>"
             data-address="<%= s.workshopAddress || '' %>"
+            data-day-booking="<%= s.dayBooking ? '1' : '0' %>"
             onclick="chooseSite(this)">
       <span class="flex-1">
         <span class="location-card__label !text-left block"><%= s.name %></span>

@@ -12,7 +12,8 @@ function readSites() {
     name: el.dataset.name,
     onlineBooking: el.dataset.online === '1',
     modes: (el.dataset.modes || '').split(',').filter(Boolean),
-    workshopAddress: el.dataset.address || null
+    workshopAddress: el.dataset.address || null,
+    dayBooking: el.dataset.dayBooking === '1'
   }));
 }
 
@@ -40,6 +41,15 @@ function setSite(code) {
     BookingState.set('selectedSlot', null);
   }
   BookingState.set('site', code);
+  // Nur eine Terminart am Standort (z. B. Bremen: nur Werkstatt) → Ort-Frage entfällt.
+  const site = readSites().find(s => s.code === code);
+  if (site && site.modes.length === 1) {
+    BookingState.set('locationType', site.modes[0]);
+    if (site.modes[0] === 'werkstatt') {
+      BookingState.set('geoResult', { reachable: true, travelTimeMinutes: 0, zone: 0, travelFee: 0 });
+      BookingState.set('address', null);
+    }
+  }
   document.querySelectorAll('[data-site]').forEach(el => {
     el.classList.toggle('active', el.dataset.site === code);
   });
@@ -58,6 +68,40 @@ function validateSite() {
   if (!site) return 'Bitte wähle deine Stadt.';
   if (!site.onlineBooking) return `In ${site.name} kannst du noch nicht online buchen.`;
   return true;
+}
+
+/** Nur eine Terminart am Standort → Ort-Screen überspringen. */
+function siteHasSingleMode() {
+  const site = currentSite();
+  return !!site && site.modes.length === 1;
+}
+
+/**
+ * Werkstatt-Tagestermin: Kunde wählt nur den Abgabetag, keine Uhrzeit, keine Anzahlung,
+ * nur Inspektion oder Reparatur (ohne Detailauswahl). Server-Schalter WORKSHOP_DAY_BOOKING.
+ */
+function isDayBooking() {
+  return BookingState.get('locationType') === 'werkstatt' && !!currentSite()?.dayBooking;
+}
+
+function repairServiceId() {
+  return document.querySelector('[data-screen="site"]')?.dataset.repairService || '';
+}
+
+/** Problem-Screen: bei Werkstatt-Reparatur ohne Detailauswahl ist die Beschreibung Pflicht. */
+function applyDayBookingToProblemScreen() {
+  const panel = document.querySelector('[data-screen="problem-description"]');
+  if (!panel) return;
+  const q = panel.querySelector('.screen-panel__question');
+  const hint = panel.querySelector('.screen-panel__hint');
+  if (q && !q.dataset.default) q.dataset.default = q.textContent;
+  if (hint && !hint.dataset.default) hint.dataset.default = hint.innerHTML;
+  const required = isDayBooking() && BookingState.get('serviceType') === 'reparatur';
+  if (q) q.textContent = required ? 'Was sollen wir an deinem Rad machen?' : q.dataset.default;
+  if (hint) {
+    if (required) hint.textContent = 'Beschreib kurz, was nicht funktioniert. Den Rest klären wir in der Werkstatt, den Preis nennen wir dir nach dem Befund.';
+    else hint.innerHTML = hint.dataset.default;
+  }
 }
 
 /** Ort-Screen an den Standort anpassen: nur angebotene Terminarten, richtige Werkstattadresse. */
@@ -90,3 +134,7 @@ window.chooseSite = chooseSite;
 window.validateSite = validateSite;
 window.currentSite = currentSite;
 window.applySiteToLocationScreen = applySiteToLocationScreen;
+window.siteHasSingleMode = siteHasSingleMode;
+window.isDayBooking = isDayBooking;
+window.applyDayBookingToProblemScreen = applyDayBookingToProblemScreen;
+window.repairServiceId = repairServiceId;

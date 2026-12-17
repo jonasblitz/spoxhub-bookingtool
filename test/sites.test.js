@@ -43,3 +43,24 @@ test('data/sites.json: Hamburg ist Standard und online buchbar', () => {
   assert.ok(hh && hh.default && hh.onlineBooking);
   assert.deepEqual(sites.map(s => s.code), ['hamburg', 'bremen', 'syke']);
 });
+
+test('withDayBooking: Bremen (ohne eTermin) nur mit Tagesterminen online', () => {
+  const { withDayBooking } = require('../lib/sites');
+  const base = normalizeSites({ sites: [
+    { code: 'hamburg', default: true, modes: ['mobil', 'werkstatt'] },
+    { code: 'bremen', needsDayBooking: true, modes: ['werkstatt'] }
+  ] });
+  const off = withDayBooking(base, false);
+  assert.deepEqual(off.map(s => [s.code, s.onlineBooking, s.dayBooking]), [['hamburg', true, false], ['bremen', false, false]]);
+  const on = withDayBooking(base, true);
+  assert.deepEqual(on.map(s => [s.code, s.onlineBooking, s.dayBooking]), [['hamburg', true, true], ['bremen', true, true]]);
+});
+
+test('fromSpoxhub: Standorte aus SpoxHub ins eigene Format', () => {
+  const { fromSpoxhub } = require('../lib/sites');
+  assert.equal(fromSpoxhub({ sites: [] }), null);
+  const s = fromSpoxhub({ sites: [{ code: 'bremen', name: 'Bremen', online_booking: true, modes: ['werkstatt'], workshop_address: 'X 1', is_default: false }] });
+  assert.equal(s[0].code, 'bremen');
+  assert.equal(s[0].workshopAddress, 'X 1');
+  assert.equal(s[0].default, true); // einziger Standort wird Standard
+});

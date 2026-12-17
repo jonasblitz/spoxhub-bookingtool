@@ -37,6 +37,12 @@ async function chooseServiceType(type) {
 
   BookingState.set('serviceType', type);
 
+  // Wechsel der Art im Tagesmodus: alte Auswahl verwerfen (nur eine Art je Termin).
+  if (window.isDayBooking?.()) {
+    BookingState.set('selectedServices', []);
+    BookingState.set('pricing', null);
+  }
+
   if (type === 'inspektion') {
     // Reset repair-related flags
     BookingState.set('knowWhat', null);
@@ -81,12 +87,44 @@ async function chooseServiceType(type) {
       }
       return;
     }
+  } else if (window.isDayBooking?.()) {
+    // Werkstatt-Tagestermin: Reparatur ohne Detailauswahl. Gebucht wird eine feste
+    // Leistung (Standard „Fehlersuche Rad“), den Rest beschreibt der Kunde im Freitext.
+    BookingState.set('inspektionAddRepair', null);
+    if (!catalogData) await loadCatalog();
+    const id = window.repairServiceId?.();
+    let repair = null;
+    for (const b of (catalogData?.bereiche || [])) {
+      const m = b.leistungen?.find(l => l.id === id);
+      if (m) { repair = { ...m, bereich: b.name }; break; }
+    }
+    if (!repair) {
+      console.error('[catalog] Werkstatt-Reparaturleistung nicht im Katalog:', id);
+      if (typeof flowFlashError === 'function') flowFlashError('Reparatur aktuell nicht buchbar. Bitte ruf uns an.');
+      return;
+    }
+    BookingState.set('selectedServices', [{
+      id: repair.id,
+      name: repair.name,
+      bereich: repair.bereich,
+      price: repair.price,
+      duration: repair.duration,
+      eterminId: repair.eterminId || null
+    }]);
+    recalculatePricing();
   } else {
     BookingState.set('inspektionAddRepair', null);
   }
 
   if (typeof flowAutoAdvance === 'function') flowAutoAdvance();
 }
+
+/** Werkstatt-Tagestermin: nur Inspektion oder Reparatur anbieten (kein Aufbau). */
+function applyDayBookingToServiceScreen() {
+  const day = !!window.isDayBooking?.();
+  document.querySelectorAll('[data-service-type="aufbau"]').forEach(el => el.classList.toggle('hidden', day));
+}
+window.applyDayBookingToServiceScreen = applyDayBookingToServiceScreen;
 
 /**
  * Sucht im Catalog die Aufbau-Leistung. Match-Strategie (in dieser Reihenfolge):

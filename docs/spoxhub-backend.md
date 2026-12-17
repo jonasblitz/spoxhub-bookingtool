@@ -63,12 +63,13 @@ Auswertung: `node scripts/spoxhub-shadow-report.js`. Aus: Variable entfernen, Ap
 
 ## Mehrstandort: Stadtwahl, Marken und Preise je Standort (#16, #17)
 
-**Stadtwahl.** Erste Frage im Ablauf ist die Stadt. Die Liste steht in `data/sites.json`
+**Stadtwahl.** Erste Frage im Ablauf ist die Stadt. Die Liste kommt mit `SPOXHUB_MASTERDATA=1` aus SpoxHub (`GET /v1/booking/sites`, Spoxhub/spoxhub#1810), sonst aus `data/sites.json`
 (`code` = Standort-Kürzel in SpoxHub, `onlineBooking`, angebotene Terminarten `modes`,
-`workshopAddress`). Standorte mit `onlineBooking: false` (derzeit Bremen und Syke) werden
+`workshopAddress`). Standorte mit `onlineBooking: false` (derzeit Syke; Bremen nur mit `WORKSHOP_DAY_BOOKING=1`) werden
 angezeigt, buchen aber nicht: Hinweis statt Weiter, keine freien Termine, Reservierung und
-Buchung lehnt der Server ab. Vorgabe per Link oder Einbettung: `?standort=hamburg` bzw.
-`window.SPOXHUB_SITE` – dann entfällt die Frage. Ohne Standort (alte Sitzungen, Frontdesk)
+Buchung lehnt der Server ab. Vorgabe per Link oder Einbettung: `?standort=bremen`, im iframe-Loader
+`data-standort="bremen"`, im WordPress-Plugin `[spoxhub_booking standort="bremen"]` – dann entfällt die
+Frage. Hat ein Standort nur eine Terminart (Bremen: nur Werkstatt), entfällt auch die Ortsfrage. Ohne Standort (alte Sitzungen, Frontdesk)
 gilt der Standard-Standort Hamburg.
 
 Der Standort geht als `site` an SpoxHub: bei `availability`, `slots`, `holds` und
@@ -86,3 +87,19 @@ Der Standort geht als `site` an SpoxHub: bei `availability`, `slots`, `holds` un
 nicht kennt oder nicht erreichbar ist, bleibt alles wie bisher. Leistungen, die SpoxHub für
 den Standort nicht liefert, fallen aus dem Katalog. Texte, Kategorien und Reihenfolge
 kommen weiter aus Airtable. Cache je Standort 5 Minuten.
+
+## Werkstatt-Tagestermine (Spoxhub/spoxhub#1811)
+
+`WORKSHOP_DAY_BOOKING=1` (mit `SPOXHUB_API_URL`, `SPOXHUB_API_KEY`) schaltet für Werkstatt-Termine
+aller Standorte um:
+
+- Nur Inspektion oder Reparatur (kein Aufbau, keine Leistungsauswahl). Reparatur bucht die Leistung
+  aus `WORKSHOP_REPAIR_SERVICE_ID` (Standard: Airtable „Fehlersuche Rad“); die Problembeschreibung
+  ist dann Pflicht.
+- Kalender zeigt Abgabetage aus `GET /v1/booking/drop-off-days` (Tageskapazität je Standort), keine
+  Uhrzeit, keine Reservierung. Rückgabe laut SpoxHub, sonst Anzeige +2 Werktage.
+- Keine Anzahlung: statt PayPal „Termin verbindlich buchen“. Gebucht wird über
+  `POST /v1/booking/drop-off`, nicht in eTermin, unabhängig von `BOOKING_BACKEND`.
+- Mobile Termine (nur Hamburg) bleiben wie bisher.
+
+Ohne Schalter bleibt der bisherige Werkstatt-Ablauf (Uhrzeit, Anzahlung); Bremen ist dann nicht buchbar.

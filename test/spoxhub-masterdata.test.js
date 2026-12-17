@@ -63,3 +63,21 @@ test('Standort geht in Abfrage und Buchung an SpoxHub', () => {
   const body = buildConfirmPayload({ site: 'hamburg', customer: {}, bike: {} }, { holdId: 'h', selections: [] });
   assert.equal(body.site, 'hamburg');
 });
+
+test('Abgabetag: Tage und Buchungsdaten für SpoxHub', () => {
+  const { mapDropOffDays, buildDropOffPayload } = require('../lib/spoxhub-booking');
+  assert.deepEqual(mapDropOffDays({ days: [{ date: '2027-01-05', available: true, drop_off_from: '08:00', drop_off_to: '18:00', return_from: '2027-01-07' }] }), [
+    { date: '2027-01-05', available: true, dropOffFrom: '08:00', dropOffTo: '18:00', returnFrom: '2027-01-07' }
+  ]);
+  const body = buildDropOffPayload(
+    { site: 'bremen', locationType: 'werkstatt', selectedSlot: { date: '2027-01-05', dayBooking: true }, customer: { vorname: 'A', name: 'B' }, bike: {}, payment: { method: 'paypal', amount: 20 } },
+    { selections: [{ service_id: 'u1', quantity: 1 }], idempotencyKey: 'k' }
+  );
+  assert.equal(body.date, '2027-01-05');
+  assert.equal(body.site, 'bremen');
+  assert.equal(body.location_type, 'werkstatt');
+  assert.equal(body.payment, null);
+  assert.equal(body.deposit_paid, null);
+  assert.equal(body.idempotency_key, 'k');
+  assert.equal('hold_id' in body, false);
+});
