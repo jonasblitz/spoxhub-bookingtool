@@ -3,12 +3,16 @@
  */
 
 let allBrands = null;
+let allBrandsSite = null;
 let brandDropdownActive = false;
 
+// Sperre/Spezialisierung gilt je Standort (#17) → Liste je Standort laden.
 async function loadBrandsData() {
-  if (allBrands) return allBrands;
+  const site = BookingState.get('site') || '';
+  if (allBrands && allBrandsSite === site) return allBrands;
   try {
-    const res = await fetch(API_BASE + '/api/brands');
+    const res = await fetch(API_BASE + '/api/brands' + (site ? `?site=${encodeURIComponent(site)}` : ''));
+    allBrandsSite = site;
     allBrands = await res.json();
     return allBrands;
   } catch (err) {
@@ -27,7 +31,7 @@ function onBrandInput(el) {
     return;
   }
 
-  if (!allBrands) {
+  if (!allBrands || allBrandsSite !== (BookingState.get('site') || '')) {
     loadBrandsData().then(() => onBrandInput(el));
     return;
   }

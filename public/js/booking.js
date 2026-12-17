@@ -34,7 +34,94 @@ async function initBookingStep() {
   renderSlotsPlaceholder();
   updateLocationConfirm();
   updatePriceSummary();
+  applySlotScreenTexts();
   await loadMonthAvailabilityAndAutoSelect();
+}
+
+// ═══════════════════════════════════════════
+// WERKSTATT-TAGESTERMIN (Abgabetag, keine Uhrzeit)
+// ═══════════════════════════════════════════
+
+function applySlotScreenTexts() {
+  const panel = document.querySelector('[data-screen="slot-select"]');
+  if (!panel) return;
+  const q = panel.querySelector('.screen-panel__question');
+  const hint = panel.querySelector('.screen-panel__hint');
+  if (q && !q.dataset.default) q.dataset.default = q.textContent;
+  if (hint && !hint.dataset.default) hint.dataset.default = hint.textContent;
+  const day = !!window.isDayBooking?.();
+  if (q) q.textContent = day ? 'Wann bringst du dein Rad vorbei?' : q.dataset.default;
+  if (hint) hint.textContent = day
+    ? 'Wähle den Tag, an dem du dein Rad in die Werkstatt bringst. In der Regel ist es nach 2 Werktagen fertig.'
+    : hint.dataset.default;
+}
+
+async function loadDropOffDays() {
+  const { year, month } = currentMonth;
+  const grid = document.getElementById('month-grid');
+  if (grid) grid.style.opacity = '0.5';
+  try {
+    const params = new URLSearchParams({ year: String(year), month: String(month + 1) });
+    const site = BookingState.get('site');
+    if (site) params.set('site', site);
+    const services = (BookingState.get('selectedServices') || [])
+      .filter(x => x && x.id).map(x => (x.quantity > 1 ? `${x.id}:${x.quantity}` : x.id));
+    if (services.length) params.set('services', services.join(','));
+    const res = await fetch(`${API_BASE}/api/booking/drop-off-days?${params}`);
+    const data = await res.json();
+    monthAvailability = {};
+    if (Array.isArray(data)) data.forEach(d => { monthAvailability[d.date] = d; });
+  } catch (err) {
+    console.error('Drop-off days load error:', err);
+    monthAvailability = {};
+  }
+  if (grid) grid.style.opacity = '1';
+  renderMonthCalendar();
+}
+
+/** n Werktage (Mo–Fr) nach dateStr — nur Anzeige-Rückfall, SpoxHub rechnet mit Feiertagen. */
+function addWorkdays(dateStr, n) {
+  const d = new Date(dateStr + 'T12:00:00');
+  let left = n;
+  while (left > 0) {
+    d.setDate(d.getDate() + 1);
+    const wd = d.getDay();
+    if (wd !== 0 && wd !== 6) left--;
+  }
+  return formatDateStr(d);
+}
+
+function selectDropOffDay(dateStr) {
+  const info = monthAvailability[dateStr] || {};
+  const from = info.dropOffFrom || null;
+  const to = info.dropOffTo || null;
+  const returnFrom = info.returnFrom || addWorkdays(dateStr, 2);
+  const fmt = ds => new Date(ds + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const window_ = from && to ? ` (Abgabe ${from}–${to} Uhr)` : '';
+  BookingState.set('selectedSlot', {
+    date: dateStr,
+    start: from || '08:00',
+    end: to || '18:00',
+    dayBooking: true,
+    dropOffFrom: from,
+    dropOffTo: to,
+    returnFrom,
+    label: `${fmt(dateStr)}${window_}`
+  });
+
+  const slotsGrid = document.getElementById('slots-grid');
+  const placeholder = document.getElementById('slots-placeholder');
+  const noSlots = document.getElementById('no-slots');
+  if (placeholder) placeholder.classList.add('hidden');
+  if (noSlots) noSlots.classList.add('hidden');
+  if (slotsGrid) {
+    slotsGrid.innerHTML = `<p class="text-sm text-white" style="grid-column: 1 / -1">
+      ${from && to ? `Bring dein Rad zwischen <strong>${from} und ${to} Uhr</strong> vorbei.<br>` : ''}
+      Voraussichtlich fertig ab <strong>${fmt(returnFrom)}</strong>. Wir melden uns, sobald du es abholen kannst.
+    </p>`;
+  }
+  const btn = document.getElementById('btn-slot-next');
+  if (btn) { btn.disabled = false; btn.classList.add('pulse'); }
 }
 
 // ═══════════════════════════════════════════
@@ -124,6 +211,8 @@ function getSpoxhubQuery() {
   if (services.length > 0) params.set('services', services.join(','));
   const loc = BookingState.get('locationType');
   if (loc) params.set('locationType', loc);
+  const site = BookingState.get('site');
+  if (site) params.set('site', site);
   const q = params.toString();
   return q ? `&${q}` : '';
 }
@@ -159,6 +248,7 @@ function getEterminServiceIds() {
 }
 
 async function loadMonthAvailability() {
+  if (window.isDayBooking?.()) return loadDropOffDays();
   const { year, month } = currentMonth;
   const m = month + 1;
   const calIds = getCalendarIds();
@@ -205,7 +295,7 @@ async function loadMonthAvailabilityAndAutoSelect(maxMonthsAhead = 3) {
     // Find first available day in this month
     const firstAvailable = Object.entries(monthAvailability)
       .sort(([a], [b]) => a.localeCompare(b))
-      .find(([_, info]) => info.available);
+      .find(([date, info]) => info.available && date >= formatDateStr(new Date()));
 
     if (firstAvailable) {
       await selectCalDay(firstAvailable[0]);
@@ -315,7 +405,7 @@ async function changeMonth(offset) {
   // Auto-select first available day in new month
   const firstAvailable = Object.entries(monthAvailability)
     .sort(([a], [b]) => a.localeCompare(b))
-    .find(([_, info]) => info.available);
+    .find(([date, info]) => info.available && date >= formatDateStr(new Date()));
   if (firstAvailable) {
     await selectCalDay(firstAvailable[0]);
   }
@@ -333,6 +423,10 @@ async function selectCalDay(dateStr) {
     });
   }
 
+  if (window.isDayBooking?.()) {
+    selectDropOffDay(dateStr);
+    return;
+  }
   await loadSlots(dateStr);
 }
 
@@ -442,6 +536,12 @@ async function confirmSlotAndAdvance() {
     return;
   }
 
+  // Abgabetag: keine Reservierung, Kapazität prüft SpoxHub beim Buchen.
+  if (slot.dayBooking) {
+    flowNext();
+    return;
+  }
+
   const existing = BookingState.get('reservation');
   // sameSlot: gleicher Slot, Reservation noch gültig. calendarId der Reservation
   // muss in den jetzigen eligibleCalendarIds enthalten sein (sonst hat sich
@@ -488,6 +588,7 @@ async function confirmSlotAndAdvance() {
         services: services.map(s => ({ id: s.id, quantity: s.quantity || 1 })),
         locationType: BookingState.get('locationType'),
         address: BookingState.get('address'),
+        site: BookingState.get('site'),
         geoEligible
       })
     });
@@ -578,6 +679,7 @@ async function confirmBooking() {
   const slot = BookingState.get('selectedSlot');
   BookingState.set('bookingResult', {
     bookingId:    result.bookingId,
+    dayBooking:   !!slot?.dayBooking,
     slotLabel:    slot?.label || '',
     totalPrice:   BookingState.get('pricing')?.total,
     customerEmail: BookingState.get('customer')?.email
@@ -651,7 +753,8 @@ function renderConfirmationSummary() {
   const locEl = document.getElementById('summary-location-text');
   if (locEl) {
     if (loc === 'werkstatt') {
-      locEl.textContent = 'In unserer Werkstatt (Lerchenstraße 16, 22767 Hamburg)';
+      const addr = window.currentSite?.()?.workshopAddress;
+      locEl.textContent = addr ? `In unserer Werkstatt (${addr})` : 'In unserer Werkstatt';
     } else if (address) {
       locEl.textContent = `Mobiler Service — ${address}`;
     } else {

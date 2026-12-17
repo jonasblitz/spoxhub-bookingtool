@@ -12,8 +12,15 @@
 
 const FLOW_SCREENS = [
   // Phase 1 — Was & Wo
+  // Stadt zuerst (#16). Per Link/Embed vorgegeben (?standort=…) → übersprungen.
+  { id: 'site',              autoAdvance: true,
+    show: () => !BookingState.get('siteLocked'),
+    validate: () => window.validateSite?.() ?? true },
+
   { id: 'location-type',     autoAdvance: true,
-    validate: () => !!BookingState.get('locationType') || 'Bitte wähle einen Standort.' },
+    show: () => !window.siteHasSingleMode?.(),
+    onEnter: () => window.applySiteToLocationScreen?.(),
+    validate: () => !!BookingState.get('locationType') || 'Bitte wähle, wo der Termin stattfinden soll.' },
 
   { id: 'address',
     show: () => ['mobil', 'anderer_ort'].includes(BookingState.get('locationType')),
@@ -30,6 +37,7 @@ const FLOW_SCREENS = [
 
   // Phase 2 — Service
   { id: 'service-type',      autoAdvance: true,
+    onEnter: () => window.applyDayBookingToServiceScreen?.(),
     validate: () => !!BookingState.get('serviceType') || 'Bitte wähle Inspektion oder Reparatur.' },
 
   { id: 'inspektion-select',
@@ -48,7 +56,8 @@ const FLOW_SCREENS = [
   },
 
   { id: 'inspektion-additional',
-    show: () => BookingState.get('serviceType') === 'inspektion',
+    // Werkstatt-Tagestermin: keine Zusatz-Reparatur-Auswahl (nur Inspektion oder Reparatur).
+    show: () => BookingState.get('serviceType') === 'inspektion' && !window.isDayBooking?.(),
     // Default ist "Nein" — kein expliziter Klick nötig. User klickt "Ja"
     // nur wenn er zusätzlich reparieren möchte; sonst direkt "Weiter".
     onEnter: () => {
@@ -61,8 +70,8 @@ const FLOW_SCREENS = [
     } },
 
   { id: 'repair-catalog',
-    show: () => BookingState.get('serviceType') === 'reparatur'
-                || BookingState.get('inspektionAddRepair') === true,
+    show: () => !window.isDayBooking?.() && (BookingState.get('serviceType') === 'reparatur'
+                || BookingState.get('inspektionAddRepair') === true),
     onEnter: () => window.onEnterRepairCatalog?.(),
     validate: () => (BookingState.get('selectedServices') || [])
                       .some(s => s.bereich !== 'Inspektion')
@@ -71,7 +80,7 @@ const FLOW_SCREENS = [
   { id: 'repair-more', autoAdvance: true,
     // Nur bei Inspektion mit Zusatz-Reparatur — bei reiner Reparatur überspringen
     // (User kann im Catalog selbst weitere Leistungen hinzufügen).
-    show: () => BookingState.get('inspektionAddRepair') === true,
+    show: () => !window.isDayBooking?.() && BookingState.get('inspektionAddRepair') === true,
     validate: () => BookingState.get('needMore') != null || 'Bitte triff eine Auswahl.' },
 
   // Termin-Wahl wandert nach vorn — der gewählte Slot wird in eTermin als
@@ -81,7 +90,12 @@ const FLOW_SCREENS = [
     onEnter: () => window.onEnterSlotSelect?.(),
     validate: () => !!BookingState.get('selectedSlot') || 'Bitte wähle einen Termin.' },
 
-  { id: 'problem-description' /* optional — Skip immer erlaubt */ },
+  { id: 'problem-description',
+    onEnter: () => window.applyDayBookingToProblemScreen?.(),
+    // Optional — außer bei Werkstatt-Reparatur ohne Detailauswahl: dann ist die Beschreibung alles.
+    validate: () => (window.isDayBooking?.() && BookingState.get('serviceType') === 'reparatur'
+                     && !String(BookingState.get('problemDescription') || '').trim())
+      ? 'Bitte beschreibe kurz, was an deinem Rad gemacht werden soll.' : true },
 
   // Phase 3 — Dein Rad (kombinierter Screen: Marke + Modell + Rahmennummer, alles optional)
   { id: 'bike-brand',
@@ -292,7 +306,11 @@ window.addEventListener('popstate', () => {
 document.addEventListener('DOMContentLoaded', () => {
   const params = new URLSearchParams(window.location.search);
   const startId = params.get('s');
-  const startIdx = startId ? flowIndexById(startId) : 0;
+  let startIdx = startId ? flowIndexById(startId) : 0;
+  // Ohne ?s= beim ersten sichtbaren Screen starten (z. B. Stadt per ?standort= vorgegeben).
+  if (!startId) {
+    while (FLOW_SCREENS[startIdx + 1] && FLOW_SCREENS[startIdx].show && !FLOW_SCREENS[startIdx].show()) startIdx++;
+  }
   flowCurrentIndex = Math.max(0, startIdx);
   flowHistory = [flowCurrentIndex];
   flowShow(flowCurrentIndex, 'forward');

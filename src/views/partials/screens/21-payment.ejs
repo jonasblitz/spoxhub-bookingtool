@@ -16,7 +16,7 @@
   </div>
 
   <div class="sidebar-card !p-5 mt-4">
-    <div class="flex items-center justify-between mb-4">
+    <div class="flex items-center justify-between mb-4" id="deposit-row">
       <span class="text-white font-body text-sm">Anzahlung zur Reservierung</span>
       <span class="text-neon-lime font-body font-bold text-lg">20,00 €</span>
     </div>
@@ -60,6 +60,13 @@
     </div>
 
     <div id="paypal-button-container"></div>
+
+    <!-- Werkstatt-Tagestermin: keine Anzahlung, direkt verbindlich buchen -->
+    <div id="no-deposit-block" class="hidden">
+      <button type="button" id="btn-book-no-deposit" class="btn-cta w-full" onclick="bookWithoutDeposit()">
+        Termin verbindlich buchen
+      </button>
+    </div>
 
     <!-- Voucher / Gutscheincode (für interne Tests & Comp-Buchungen) -->
     <div id="voucher-block" class="mt-4">
