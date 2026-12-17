@@ -58,8 +58,9 @@ test('ohne Schalter keine SpoxHub-Stammdaten', async () => {
 });
 
 test('Standort geht in Abfrage und Buchung an SpoxHub', () => {
-  assert.deepEqual(placeQuery('werkstatt', 'x', 'hamburg'), { location_type: 'werkstatt', address: null, site: 'hamburg' });
-  assert.deepEqual(placeQuery('mobil', 'Weg 1', null), { location_type: 'mobil', address: 'Weg 1' });
+  // Adresse geht als Header X-Service-Address, nicht in die Query (Logs).
+  assert.deepEqual(placeQuery('werkstatt', 'hamburg'), { location_type: 'werkstatt', site: 'hamburg' });
+  assert.deepEqual(placeQuery('mobil', null), { location_type: 'mobil' });
   const body = buildConfirmPayload({ site: 'hamburg', customer: {}, bike: {} }, { holdId: 'h', selections: [] });
   assert.equal(body.site, 'hamburg');
 });
