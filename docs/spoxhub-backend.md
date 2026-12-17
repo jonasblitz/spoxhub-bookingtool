@@ -94,8 +94,9 @@ kommen weiter aus Airtable. Cache je Standort 5 Minuten.
 aller Standorte um:
 
 - Nur Inspektion oder Reparatur (kein Aufbau, keine Leistungsauswahl). Reparatur bucht die Leistung
-  aus `WORKSHOP_REPAIR_SERVICE_ID` (Standard: Airtable „Fehlersuche Rad“); die Problembeschreibung
-  ist dann Pflicht.
+  aus `WORKSHOP_REPAIR_SERVICE_ID` (Airtable-ID der Pauschale „Reparatur“, 5 AW, „ab“-Preis); die
+  Problembeschreibung ist dann Pflicht. Diese Leistung erscheint nicht im normalen Reparatur-Katalog.
+  Ohne Variable: Rückfall „Fehlersuche Rad“.
 - Kalender zeigt Abgabetage aus `GET /v1/booking/drop-off-days` (Tageskapazität je Standort), keine
   Uhrzeit, keine Reservierung. Rückgabe laut SpoxHub, sonst Anzeige +2 Werktage.
 - Keine Anzahlung: statt PayPal „Termin verbindlich buchen“. Gebucht wird über

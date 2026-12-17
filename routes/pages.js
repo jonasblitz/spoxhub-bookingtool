@@ -1,7 +1,7 @@
 const path = require('path');
 const express = require('express');
 const router = express.Router();
-const { loadSites, repairServiceId } = require('../lib/sites');
+const { loadSites, repairService } = require('../lib/sites');
 
 router.get('/', (req, res) => {
   res.render('booking', {
@@ -15,7 +15,7 @@ router.get('/', (req, res) => {
     // Umgebung: 'dev' zeigt ein sichtbares DEV-Badge (Verwechslungsschutz).
     appEnv: process.env.APP_ENV || 'prod',
     sites: loadSites(),
-    repairServiceId: repairServiceId()
+    repairService: repairService()
   });
 });
 

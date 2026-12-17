@@ -319,7 +319,12 @@ function renderAccordion() {
   const container = document.getElementById('repair-accordion');
   if (!container || !catalogData) return;
 
-  const repairBereiche = catalogData.bereiche.filter(b => !INSPEKTION_BEREICH_IDS.includes(b.id));
+  // Die Pauschale „Reparatur“ für Werkstatt-Tagestermine gehört nicht in die Detailauswahl.
+  const hiddenId = window.hiddenRepairServiceId?.() || '';
+  const repairBereiche = catalogData.bereiche
+    .filter(b => !INSPEKTION_BEREICH_IDS.includes(b.id))
+    .map(b => (hiddenId ? { ...b, leistungen: b.leistungen.filter(l => l.id !== hiddenId) } : b))
+    .filter(b => b.leistungen.length > 0);
   const selectedServices = BookingState.get('selectedServices') || [];
 
   container.innerHTML = repairBereiche.map(b => {

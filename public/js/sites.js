@@ -88,6 +88,12 @@ function repairServiceId() {
   return document.querySelector('[data-screen="site"]')?.dataset.repairService || '';
 }
 
+/** Eigene Leistung „Reparatur“ für Tagestermine → im normalen Reparatur-Katalog ausblenden. */
+function hiddenRepairServiceId() {
+  const el = document.querySelector('[data-screen="site"]');
+  return el?.dataset.repairDedicated === '1' ? (el.dataset.repairService || '') : '';
+}
+
 /** Problem-Screen: bei Werkstatt-Reparatur ohne Detailauswahl ist die Beschreibung Pflicht. */
 function applyDayBookingToProblemScreen() {
   const panel = document.querySelector('[data-screen="problem-description"]');
@@ -138,3 +144,4 @@ window.siteHasSingleMode = siteHasSingleMode;
 window.isDayBooking = isDayBooking;
 window.applyDayBookingToProblemScreen = applyDayBookingToProblemScreen;
 window.repairServiceId = repairServiceId;
+window.hiddenRepairServiceId = hiddenRepairServiceId;

@@ -10,7 +10,7 @@
 const express = require('express');
 const router = express.Router();
 const pkg = require('../package.json');
-const { loadSites, repairServiceId } = require('../lib/sites');
+const { loadSites, repairService } = require('../lib/sites');
 
 // /embed/markup ─ HTML-Fragment ohne <html>/<body>.
 // Erwartet die gleichen Template-Variablen wie booking.ejs, weil
@@ -24,7 +24,7 @@ router.get('/markup', (req, res) => {
     agbUrl: process.env.AGB_URL || 'https://spoxhub.io/agb',
     privacyUrl: process.env.PRIVACY_URL || 'https://spoxhub.io/datenschutz',
     sites: loadSites(),
-    repairServiceId: repairServiceId()
+    repairService: repairService()
   });
 });
 

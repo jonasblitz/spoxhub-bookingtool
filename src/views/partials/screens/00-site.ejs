@@ -1,6 +1,7 @@
 <%# Erste Auswahl: Stadt (Mehrstandort, #16). Liste aus data/sites.json (lib/sites.js). %>
 <section class="screen-panel is-hidden" data-screen="site"
-         data-repair-service="<%= typeof repairServiceId !== 'undefined' ? repairServiceId : '' %>">
+         data-repair-service="<%= typeof repairService !== 'undefined' ? repairService.id : '' %>"
+         data-repair-dedicated="<%= typeof repairService !== 'undefined' && repairService.dedicated ? '1' : '0' %>">
   <h2 class="screen-panel__question">Wo bist du?</h2>
   <p class="screen-panel__hint">Wähle die Stadt, in der wir uns um dein Rad kümmern sollen.</p>
 
