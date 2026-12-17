@@ -6,6 +6,29 @@ function formatPrice(cents) {
   return (cents || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 }
 
+// Präfix für eine Position: „ab “ (Mindestpreis) oder „bis zu “ (Höchstpreis).
+// In der Inspektion enthaltene Positionen haben einen festen Preis.
+function linePrefix(s) {
+  if (!s || s.includedInInspektion) return '';
+  if (s.isMinimumPrice) return 'ab ';
+  if (s.isMaximumPrice) return 'bis zu ';
+  return '';
+}
+
+// Präfix für den Gesamtbetrag: nur Mindestpreise → „ab“, nur Höchstpreise →
+// „bis zu“, beides gemischt → „ca.“.
+function totalPrefix(hasMin, hasMax) {
+  if (hasMin && hasMax) return 'ca. ';
+  if (hasMin) return 'ab ';
+  if (hasMax) return 'bis zu ';
+  return '';
+}
+
+function totalPrefixFor(services) {
+  const open = (services || []).filter(s => !s.includedInInspektion);
+  return totalPrefix(open.some(s => s.isMinimumPrice), open.some(s => s.isMaximumPrice));
+}
+
 function formatDuration(minutes) {
   if (!minutes) return '';
   if (minutes < 60) return `ca. ${minutes} Min.`;
@@ -66,7 +89,7 @@ function updateSidebar() {
             </span>
             ${inspBadge}
           </span>
-          <span class="text-text-secondary whitespace-nowrap ml-2">${formatPrice(lineTotal)}</span>
+          <span class="text-text-secondary whitespace-nowrap ml-2">${linePrefix(s)}${formatPrice(lineTotal)}</span>
           <button type="button" onclick="removeService('${s.id}')"
                   class="ml-2 text-purple-400 hover:text-state-danger transition-colors flex-shrink-0 opacity-60 hover:opacity-100"
                   aria-label="${s.name} entfernen" title="Entfernen">
@@ -140,8 +163,9 @@ function updateSidebar() {
 
   const sbTotal = document.getElementById('sb-total');
   const sbTotalMobile = document.getElementById('sb-total-mobile');
-  if (sbTotal) sbTotal.textContent = formatPrice(total);
-  if (sbTotalMobile) sbTotalMobile.textContent = formatPrice(total);
+  const totalText = totalPrefixFor(state.selectedServices) + formatPrice(total);
+  if (sbTotal) sbTotal.textContent = totalText;
+  if (sbTotalMobile) sbTotalMobile.textContent = totalText;
 
   // Slot
   const sbSlot = document.getElementById('sb-slot');
@@ -187,7 +211,7 @@ function updateMobileDrawer(state) {
         <div class="flex items-center gap-2">
           <span class="w-1.5 h-1.5 rounded-full bg-neon-lime flex-shrink-0"></span>
           <span class="text-white flex-1 min-w-0 truncate">${label}</span>
-          <span class="text-text-secondary whitespace-nowrap">${formatPrice(lineTotal)}</span>
+          <span class="text-text-secondary whitespace-nowrap">${linePrefix(s)}${formatPrice(lineTotal)}</span>
           <button type="button" onclick="removeService('${s.id}')"
                   class="text-purple-400 hover:text-state-danger transition-colors flex-shrink-0 p-1 -m-1"
                   aria-label="${s.name} entfernen" title="Entfernen">
@@ -239,7 +263,7 @@ function updateMobileDrawer(state) {
     if (total > 0) {
       html += `<div class="flex justify-between text-lg font-bold mt-2">
         <span class="text-white">Gesamt</span>
-        <span class="text-neon-lime">${formatPrice(total)}</span>
+        <span class="text-neon-lime">${totalPrefixFor(state.selectedServices)}${formatPrice(total)}</span>
       </div>`;
     }
     html += `</div>`;
