@@ -1,0 +1,32 @@
+{
+  "_comment": "Rückfall, solange SpoxHub GET /v1/booking/sites nicht liefert (Spoxhub/spoxhub#1810). Standorte für die erste Auswahl im Buchungsablauf. code = Standort-Kürzel in SpoxHub (Parameter site). onlineBooking=false: Stadt wird angezeigt, Online-Buchung dort noch nicht möglich. needsDayBooking=true: kein eTermin-Kalender, online nur mit WORKSHOP_DAY_BOOKING=1. modes: angebotene Orte (werkstatt, mobil, anderer_ort). Default: erster Standort mit default=true.",
+  "sites": [
+    {
+      "code": "hamburg",
+      "name": "Hamburg",
+      "default": true,
+      "onlineBooking": true,
+      "modes": ["mobil", "anderer_ort", "werkstatt"],
+      "workshopAddress": "Lerchenstraße 16, 22767 Hamburg (St. Pauli)",
+      "subtitle": "Wir kommen zu dir oder du kommst in die Werkstatt"
+    },
+    {
+      "code": "bremen",
+      "name": "Bremen",
+      "onlineBooking": true,
+      "needsDayBooking": true,
+      "modes": ["werkstatt"],
+      "workshopAddress": null,
+      "subtitle": "Werkstatt"
+    },
+    {
+      "code": "syke",
+      "name": "Syke",
+      "onlineBooking": true,
+      "needsDayBooking": true,
+      "modes": ["werkstatt"],
+      "workshopAddress": null,
+      "subtitle": "Annahmestelle"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ const etermin = require('../lib/etermin');
 const { getActiveWorkshopCalendars, loadCalendars } = require('../lib/calendars');
 const spoxhub = require('../lib/spoxhub-booking');
 const shadow = require('../lib/spoxhub-shadow');
+const { resolveSite, checkBookable } = require('../lib/sites');
 
 /**
  * BOOKING_BACKEND=spoxhub: freie Tage und Slots kommen aus SpoxHub statt eTermin
@@ -18,8 +19,14 @@ function spoxhubPlace(req) {
   return {
     items: spoxhub.parseCatalogServices(req.query.services),
     locationType: req.query.locationType,
-    address
+    address,
+    site: resolveSite(req.query.site)?.code || null
   };
+}
+
+/** Standort ohne Online-Buchung (oder Terminart dort nicht angeboten) → keine freien Termine. */
+function siteClosed(req) {
+  return checkBookable(req.query.site, req.query.locationType) !== true;
 }
 
 function spoxhubFail(res, err, what) {
@@ -85,6 +92,7 @@ router.get('/availability', async (req, res) => {
   if (!year || !month) {
     return res.status(400).json({ error: 'Jahr und Monat erforderlich' });
   }
+  if (siteClosed(req)) return res.json([]);
 
   if (spoxhub.isEnabled()) {
     try {
@@ -152,6 +160,7 @@ router.get('/slots', async (req, res) => {
   if (!date) {
     return res.status(400).json({ error: 'Kein Datum angegeben' });
   }
+  if (siteClosed(req)) return res.json([]);
 
   if (spoxhub.isEnabled()) {
     try {

@@ -37,6 +37,12 @@ async function chooseServiceType(type) {
 
   BookingState.set('serviceType', type);
 
+  // Wechsel der Art im Tagesmodus: alte Auswahl verwerfen (nur eine Art je Termin).
+  if (window.isDayBooking?.()) {
+    BookingState.set('selectedServices', []);
+    BookingState.set('pricing', null);
+  }
+
   if (type === 'inspektion') {
     // Reset repair-related flags
     BookingState.set('knowWhat', null);
@@ -81,12 +87,44 @@ async function chooseServiceType(type) {
       }
       return;
     }
+  } else if (window.isDayBooking?.()) {
+    // Werkstatt-Tagestermin: Reparatur ohne Detailauswahl. Gebucht wird eine feste
+    // Leistung (Standard „Fehlersuche Rad“), den Rest beschreibt der Kunde im Freitext.
+    BookingState.set('inspektionAddRepair', null);
+    if (!catalogData) await loadCatalog();
+    const id = window.repairServiceId?.();
+    let repair = null;
+    for (const b of (catalogData?.bereiche || [])) {
+      const m = b.leistungen?.find(l => l.id === id);
+      if (m) { repair = { ...m, bereich: b.name }; break; }
+    }
+    if (!repair) {
+      console.error('[catalog] Werkstatt-Reparaturleistung nicht im Katalog:', id);
+      if (typeof flowFlashError === 'function') flowFlashError('Reparatur aktuell nicht buchbar. Bitte ruf uns an.');
+      return;
+    }
+    BookingState.set('selectedServices', [{
+      id: repair.id,
+      name: repair.name,
+      bereich: repair.bereich,
+      price: repair.price,
+      duration: repair.duration,
+      eterminId: repair.eterminId || null
+    }]);
+    recalculatePricing();
   } else {
     BookingState.set('inspektionAddRepair', null);
   }
 
   if (typeof flowAutoAdvance === 'function') flowAutoAdvance();
 }
+
+/** Werkstatt-Tagestermin: nur Inspektion oder Reparatur anbieten (kein Aufbau). */
+function applyDayBookingToServiceScreen() {
+  const day = !!window.isDayBooking?.();
+  document.querySelectorAll('[data-service-type="aufbau"]').forEach(el => el.classList.toggle('hidden', day));
+}
+window.applyDayBookingToServiceScreen = applyDayBookingToServiceScreen;
 
 /**
  * Sucht im Catalog die Aufbau-Leistung. Match-Strategie (in dieser Reihenfolge):
@@ -214,7 +252,7 @@ function renderInspektionOptions() {
     return `<div class="svc-card${isSel ? ' selected' : ''}" data-leistung="${l.id}" data-erst="${l.isErstinspektion ? '1' : '0'}" onclick="pickInspektion('${l.id}')">
       <div class="svc-card__header">
         <span class="svc-card__name">${l.name}</span>
-        <span class="svc-card__price">${formatLeistungPrice(l.priceWork ?? l.price)} €</span>
+        <span class="svc-card__price">${pricePrefix(l)}${formatLeistungPrice(l.priceWork ?? l.price)} €</span>
       </div>
       <div class="svc-card__meta">${l.duration} Minuten${l.materialkosten ? ` · zzgl. ca. ${formatLeistungPrice(l.materialkosten)} € Material` : ''}</div>
       ${descHtml}
@@ -233,6 +271,8 @@ function selectInspektionLeistung(opt) {
     bereich: 'Inspektion',
     price: opt.price,
     duration: opt.duration,
+    isMinimumPrice: !!opt.isMinimumPrice,
+    isMaximumPrice: !!opt.isMaximumPrice,
     eterminId: opt.eterminId || null,
     isErstinspektion: !!opt.isErstinspektion
   });
@@ -281,7 +321,12 @@ function renderAccordion() {
   const container = document.getElementById('repair-accordion');
   if (!container || !catalogData) return;
 
-  const repairBereiche = catalogData.bereiche.filter(b => !INSPEKTION_BEREICH_IDS.includes(b.id));
+  // Die Pauschale „Reparatur“ für Werkstatt-Tagestermine gehört nicht in die Detailauswahl.
+  const hiddenId = window.hiddenRepairServiceId?.() || '';
+  const repairBereiche = catalogData.bereiche
+    .filter(b => !INSPEKTION_BEREICH_IDS.includes(b.id))
+    .map(b => (hiddenId ? { ...b, leistungen: b.leistungen.filter(l => l.id !== hiddenId) } : b))
+    .filter(b => b.leistungen.length > 0);
   const selectedServices = BookingState.get('selectedServices') || [];
 
   container.innerHTML = repairBereiche.map(b => {
@@ -321,7 +366,7 @@ function renderAccordion() {
                    ${cardOnClick}>
         <div class="svc-card__header">
           <span class="svc-card__name">${l.name}</span>
-          <span class="svc-card__price">${displayPrice} €</span>
+          <span class="svc-card__price">${pricePrefix(l)}${displayPrice} €</span>
         </div>
         <div class="svc-card__meta">${l.duration} Minuten${materialHint}</div>
         ${descHtml}
@@ -388,6 +433,8 @@ function toggleLeistung(leistungId) {
         duration: calcLineDuration(leistung, 1), // line duration
         quantity: 1,
         maxQuantity: leistung.maxQuantity || 1,
+        isMinimumPrice: !!leistung.isMinimumPrice,
+        isMaximumPrice: !!leistung.isMaximumPrice,
         eterminId: leistung.eterminId || null
       });
     }
@@ -418,7 +465,7 @@ function updateCardUI(leistungId) {
     const totalDuration = calcLineDuration(leistung, previewQty);
 
     const priceEl = card.querySelector('.svc-card__price');
-    if (priceEl) priceEl.textContent = formatLeistungPrice(workPrice) + ' €';
+    if (priceEl) priceEl.textContent = pricePrefix(leistung) + formatLeistungPrice(workPrice) + ' €';
 
     const metaEl = card.querySelector('.svc-card__meta');
     if (metaEl) {
@@ -495,6 +542,8 @@ function changeQty(leistungId, delta) {
       duration: calcLineDuration(leistung, 1),
       quantity: 1,
       maxQuantity: leistung.maxQuantity || 1,
+      isMinimumPrice: !!leistung.isMinimumPrice,
+      isMaximumPrice: !!leistung.isMaximumPrice,
       eterminId: leistung.eterminId || null
     });
   } else {
@@ -533,6 +582,15 @@ function updateRepairNextButton() {
 // PRICING
 // ═══════════════════════════════════════════
 
+// „ab “ vor Mindestpreisen (Airtable „Mindestpreis“), „bis zu “ vor Höchstpreisen
+// (Airtable „Hoechstpreis“). Die Beschreibung nennt, wovon der Betrag abhängt.
+function pricePrefix(l) {
+  if (!l) return '';
+  if (l.isMinimumPrice) return 'ab ';
+  if (l.isMaximumPrice) return 'bis zu ';
+  return '';
+}
+
 function formatLeistungPrice(price) {
   return price.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -554,6 +612,7 @@ async function recalculatePricing() {
     vehicleType: BookingState.get('vehicleType') || 'ebike',
     bidexClass: BookingState.get('bidexClass'),
     locationType: BookingState.get('locationType'),
+    site: BookingState.get('site'),
     travelTimeMinutes: BookingState.get('geoResult')?.travelTimeMinutes,
     // Rabatt-Gutschein (z. B. HERBSTBLITZ26) mitschicken → Server rechnet den
     // Rabatt in die Summe (nur wenn die Bedingung erfüllt ist, z. B. Inspektion).
@@ -586,6 +645,8 @@ async function recalculatePricing() {
         duration: item.duration,
         quantity: item.quantity || s.quantity || 1,
         maxQuantity: item.maxQuantity || s.maxQuantity || 1,
+        isMinimumPrice: !!item.isMinimumPrice,
+        isMaximumPrice: !!item.isMaximumPrice,
         eterminId: item.eterminId || s.eterminId || null,
         includedInInspektion: !!item.includedInInspektion
       };
@@ -604,7 +665,8 @@ window.recalculatePricing = recalculatePricing;
 async function loadCatalog() {
   const vehicleType = BookingState.get('vehicleType') || 'ebike';
   try {
-    const res = await fetch(`${API_BASE}/api/catalog/${vehicleType}`);
+    const site = BookingState.get('site');
+    const res = await fetch(`${API_BASE}/api/catalog/${vehicleType}` + (site ? `?site=${encodeURIComponent(site)}` : ''));
     catalogData = await res.json();
   } catch (err) {
     console.error('Catalog load error:', err);
@@ -635,8 +697,9 @@ async function onEnterRepairCatalog() {
 }
 
 // Reload catalog when vehicleType changes
+// Standort (#16) bestimmt Angebot und Preise → wie beim Fahrzeugtyp neu laden.
 BookingState.subscribe((key) => {
-  if (key === 'vehicleType') {
+  if (key === 'vehicleType' || key === 'site') {
     BookingState.set('selectedServices', []);
     BookingState.set('pricing', null);
     loadCatalog();
