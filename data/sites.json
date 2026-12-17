@@ -22,7 +22,8 @@
     {
       "code": "syke",
       "name": "Syke",
-      "onlineBooking": false,
+      "onlineBooking": true,
+      "needsDayBooking": true,
       "modes": ["werkstatt"],
       "workshopAddress": null,
       "subtitle": "Annahmestelle"
