@@ -19,7 +19,7 @@ before(async () => {
     req.on('data', c => { raw += c; });
     req.on('end', () => {
       const u = new URL(req.url, 'http://x');
-      calls.push({ method: req.method, path: u.pathname, query: Object.fromEntries(u.searchParams), body: raw ? JSON.parse(raw) : null, auth: req.headers.authorization });
+      calls.push({ method: req.method, path: u.pathname, query: Object.fromEntries(u.searchParams), body: raw ? JSON.parse(raw) : null, auth: req.headers.authorization, address: req.headers['x-service-address'] });
       if (req.headers.authorization !== 'Bearer test-key') return send(res, 401, { ok: false, error: { message: 'nope' } });
       if (u.pathname === '/v1/booking/services') return send(res, 200, { ok: true, data: { services: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Inspektion', airtable_id: 'recInsp' }] } });
       if (u.pathname === '/v1/booking/availability') return send(res, 200, { ok: true, data: { days: [{ date: '2026-12-15', available: true, slot_count: 2 }], express_disabled: false } });
@@ -69,7 +69,9 @@ test('Slots im HH:MM-Format', async () => {
     headers: { 'X-Service-Address': encodeURIComponent('Teststr. 5, 10115 Berlin') }
   });
   assert.deepEqual(await r.json(), [{ start: '09:00', end: '10:15', label: '09:00 Uhr' }]);
-  assert.equal(last('/v1/booking/slots').query.address, 'Teststr. 5, 10115 Berlin');
+  const c = last('/v1/booking/slots');
+  assert.equal(c.query.address, undefined); // nicht in der URL (Zugriffs-Logs)
+  assert.equal(decodeURIComponent(c.address), 'Teststr. 5, 10115 Berlin');
 });
 
 test('Unbekannte Leistung → 400 statt leerem Kalender', async () => {

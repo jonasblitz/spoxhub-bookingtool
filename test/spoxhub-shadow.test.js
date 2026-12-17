@@ -45,7 +45,7 @@ test.before(async () => {
   spoxhub = await listen((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/v1/booking/services') return json({ services: [{ id: UUID, airtable_id: 'recInsp' }] })(req, res);
-    requests.push({ url, auth: req.headers.authorization });
+    requests.push({ url, auth: req.headers.authorization, address: req.headers['x-service-address'] });
     reply(req, res);
   });
   process.env.SPOXHUB_API_URL = `http://127.0.0.1:${spoxhub.address().port}/`;
@@ -110,7 +110,8 @@ test('mobil: Adresse geht an SpoxHub, aber nicht ins Protokoll', async () => {
   await (await fetch(`${base}/slots?${q}`, { headers: { 'X-Service-Address': encodeURIComponent('Teststr. 5, 20095 Hamburg') } })).json();
   const e = await waitForEntry();
   assert.equal(e.locationType, 'mobil');
-  assert.equal(requests[0].url.searchParams.get('address'), 'Teststr. 5, 20095 Hamburg');
+  assert.equal(requests[0].url.searchParams.get('address'), null);
+  assert.equal(decodeURIComponent(requests[0].address), 'Teststr. 5, 20095 Hamburg');
   assert.ok(!fs.readFileSync(LOG, 'utf8').includes('Teststr'));
 });
 
