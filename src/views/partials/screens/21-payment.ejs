@@ -61,6 +61,18 @@
 
     <div id="paypal-button-container"></div>
 
+    <!-- Kein Rücksprung aus PayPal nach 2 Min. (payment.js, Issue #22) -->
+    <div id="payment-stuck" class="hidden mt-3" role="status">
+      <div class="info-badge !p-3">
+        <span class="info-badge__check">!</span>
+        <span class="text-sm">
+          Die Zahlung ist noch nicht abgeschlossen. Wenn sich PayPal nicht geöffnet hat oder nicht zurückkommt,
+          tippe den Button erneut an oder öffne die Buchung in Safari oder Chrome. Klappt es nicht,
+          melde dich telefonisch oder per WhatsApp bei uns, dann buchen wir den Termin für dich ein.
+        </span>
+      </div>
+    </div>
+
     <!-- Werkstatt-Tagestermin: keine Anzahlung, direkt verbindlich buchen -->
     <div id="no-deposit-block" class="hidden">
       <button type="button" id="btn-book-no-deposit" class="btn-cta w-full" onclick="bookWithoutDeposit()">

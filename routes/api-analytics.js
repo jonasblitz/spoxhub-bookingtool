@@ -40,17 +40,45 @@ router.post('/screen', async (req, res) => {
   }, res, 'screen');
 });
 
-// POST /abort  { sessionId, reason, address? }
+// Abbrüche im Bezahlschritt (payment.js). AbortReason ist in Airtable ein
+// Single-Select ohne typecast — neue Werte würden dort scheitern. Deshalb wird
+// der genaue Grund nur in ScreenHistory und im Server-Log geführt, das Feld
+// bekommt den passenden vorhandenen Wert.
+const PAYMENT_ABORT_REASONS = {
+  paypal_cancel: 'user_cancelled',     // Kunde hat das PayPal-Fenster abgebrochen
+  paypal_error: 'payment_failed',      // PayPal-SDK meldet einen Fehler
+  paypal_create_failed: 'payment_failed', // Bestellung ließ sich nicht anlegen
+  paypal_no_return: 'payment_failed'   // Bestellung angelegt, aber kein Rücksprung aus PayPal
+};
+
+function clip(value, max) {
+  return value == null ? '' : String(value).replace(/[\r\n]+/g, ' ').slice(0, max);
+}
+
+// POST /abort  { sessionId, reason, address?, orderId?, detail?, userAgent? }
 // Markiert die Session als abgebrochen mit Grund und (für outside_area) der
-// eingegebenen Adresse. Wird heute von geo.js bei "außerhalb Einsatzgebiet"
-// aufgerufen. Idempotent — gleicher Reason überschreibt nicht.
+// eingegebenen Adresse. Aufrufer: geo.js („außerhalb Einsatzgebiet“) und
+// payment.js (PayPal-Abbrüche, siehe PAYMENT_ABORT_REASONS).
 router.post('/abort', async (req, res) => {
-  const { sessionId, reason, address } = req.body || {};
-  if (!sessionId || !reason) return res.status(400).json({ ok: false, error: 'sessionId and reason required' });
+  const { sessionId, reason, address, orderId, detail, userAgent } = req.body || {};
+  if (!reason || !/^[a-z_]{1,40}$/.test(reason)) return res.status(400).json({ ok: false, error: 'reason required' });
+
+  const paymentReason = PAYMENT_ABORT_REASONS[reason];
+  if (paymentReason) {
+    // Ins Server-Log, damit ein hängengebliebener Bezahlschritt auch ohne
+    // Airtable-Analytics nachvollziehbar ist (Issue #22).
+    console.warn(`[payment] abbruch ${reason} order=${clip(orderId, 40) || '-'} session=${clip(sessionId, 60) || '-'}` +
+      `${detail ? ` detail="${clip(detail, 200)}"` : ''} ua="${clip(userAgent || req.get('user-agent'), 300)}"`);
+  }
+
+  if (!sessionId) {
+    if (paymentReason) return res.json({ ok: true, logged: true });
+    return res.status(400).json({ ok: false, error: 'sessionId and reason required' });
+  }
   if (!analytics.isConfigured()) return res.json({ ok: false, skipped: true });
 
   return safely(async () => {
-    const meta = { AbortReason: reason };
+    const meta = { AbortReason: paymentReason || reason };
     if (address) meta.AbortedAddress = String(address).slice(0, 500);
     // Wir piggybacken auf appendScreenToSession — die Funktion macht ein
     // upsert via SessionID. screenId wird beim Abort als '_abort' getaggt

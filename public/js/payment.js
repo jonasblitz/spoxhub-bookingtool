@@ -5,6 +5,62 @@
 let paypalButtonsRendered = false;
 let depositPaid = false;
 
+// Offene PayPal-Bestellung: angelegt, aber noch kein onApprove/onCancel/onError.
+// Kommt der Kunde nicht aus PayPal zurück (z. B. Firefox auf iOS, Issue #22),
+// zeigen wir nach PAYPAL_NO_RETURN_MS einen Hinweis und melden es dem Server.
+const PAYPAL_NO_RETURN_MS = 2 * 60 * 1000;
+let paypalPending = null; // { orderId, timer, reported }
+
+function reportPaymentAbort(reason, extra = {}) {
+  try {
+    fetch(API_BASE + '/api/analytics/abort', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        sessionId: typeof window.getAnalyticsSessionId === 'function' ? window.getAnalyticsSessionId() : undefined,
+        reason,
+        orderId: extra.orderId || paypalPending?.orderId || undefined,
+        detail: extra.detail ? String(extra.detail).slice(0, 200) : undefined,
+        userAgent: navigator.userAgent
+      })
+    }).catch(() => { /* fail-soft */ });
+  } catch (_) { /* fail-soft */ }
+}
+
+function startPaypalPending(orderId) {
+  clearPaypalPending();
+  paypalPending = {
+    orderId,
+    reported: false,
+    timer: setTimeout(() => {
+      if (!paypalPending) return;
+      setPaymentStuckHint(true);
+      reportPaypalNoReturn('timeout');
+    }, PAYPAL_NO_RETURN_MS)
+  };
+}
+
+function reportPaypalNoReturn(detail) {
+  if (!paypalPending || paypalPending.reported) return;
+  paypalPending.reported = true;
+  reportPaymentAbort('paypal_no_return', { detail });
+}
+
+function clearPaypalPending() {
+  if (paypalPending?.timer) clearTimeout(paypalPending.timer);
+  paypalPending = null;
+  setPaymentStuckHint(false);
+}
+
+function setPaymentStuckHint(visible) {
+  const hint = document.getElementById('payment-stuck');
+  if (hint) hint.classList.toggle('hidden', !visible);
+}
+
+// Seite wird verlassen/neu geladen, während PayPal noch offen ist.
+window.addEventListener('pagehide', () => reportPaypalNoReturn('pagehide'));
+
 function initPaypalButtons() {
   const container = document.getElementById('paypal-button-container');
   if (!container || paypalButtonsRendered) return;
@@ -62,9 +118,11 @@ function initPaypalButtons() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
         showPaymentState('buttons');
+        startPaypalPending(data.id);
         return data.id;
       } catch (err) {
         console.error('PayPal create order error:', err);
+        reportPaymentAbort('paypal_create_failed', { detail: err?.message });
         showPaymentState('error', 'Zahlung konnte nicht initialisiert werden.');
         throw err;
       }
@@ -74,6 +132,7 @@ function initPaypalButtons() {
       // Spinner bleibt durchgehend sichtbar — kein Zwischenstop nach Capture,
       // direkt zur Confirmation. PayPal-Capture + eTermin-Buchung sind aus
       // User-Sicht eine einzige verbindliche Aktion.
+      clearPaypalPending();
       showPaymentState('processing');
       try {
         // Den vollständigen Buchungs-State mitschicken, damit der Server die
@@ -138,12 +197,16 @@ function initPaypalButtons() {
       }
     },
 
-    onCancel: () => {
+    onCancel: (data) => {
+      reportPaymentAbort('paypal_cancel', { orderId: data?.orderID });
+      clearPaypalPending();
       showPaymentState('buttons');
     },
 
     onError: (err) => {
       console.error('PayPal error:', err);
+      reportPaymentAbort('paypal_error', { detail: err?.message || String(err) });
+      clearPaypalPending();
       showPaymentState('error', 'Ein Fehler ist aufgetreten. Bitte versuche es erneut.');
     }
   }).render('#paypal-button-container');
