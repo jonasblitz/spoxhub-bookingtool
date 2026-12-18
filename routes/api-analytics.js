@@ -40,13 +40,33 @@ router.post('/screen', async (req, res) => {
   }, res, 'screen');
 });
 
-// POST /abort  { sessionId, reason, address? }
+// POST /abort  { sessionId, reason, address?, step?, detail? }
 // Markiert die Session als abgebrochen mit Grund und (für outside_area) der
-// eingegebenen Adresse. Wird heute von geo.js bei "außerhalb Einsatzgebiet"
-// aufgerufen. Idempotent — gleicher Reason überschreibt nicht.
+// eingegebenen Adresse. Aufrufer: geo.js bei "außerhalb Einsatzgebiet" und
+// payment.js bei PayPal-Abbruch/-Fehler/fehlendem Rücksprung (#22).
+// `reason` muss eine Option des Airtable-Felds AbortReason sein (sonst lehnt
+// Airtable ab); die feinere Stufe steht in `step` und landet in der
+// ScreenHistory. Idempotent — gleicher Reason überschreibt nicht.
+const PAYMENT_STEP = /^paypal_[a-z_]{1,40}$/;
+
+function paymentAbortLogLine(sessionId, reason, step, detail) {
+  const d = (detail && typeof detail === 'object') ? detail : {};
+  const part = (k, v, max) => (v ? ` ${k}=${JSON.stringify(String(v).slice(0, max))}` : '');
+  return `[payment-abort] ${step} reason=${reason} session=${String(sessionId).slice(0, 64)}`
+    + part('order', d.orderId, 40)
+    + part('msg', d.message, 300)
+    + part('ua', d.userAgent, 300);
+}
+
 router.post('/abort', async (req, res) => {
-  const { sessionId, reason, address } = req.body || {};
+  const { sessionId, reason, address, step, detail } = req.body || {};
   if (!sessionId || !reason) return res.status(400).json({ ok: false, error: 'sessionId and reason required' });
+  const paymentStep = typeof step === 'string' && PAYMENT_STEP.test(step) ? step : null;
+
+  // Zahlungsabbrüche immer ins Server-Log — unabhängig von Airtable, damit ein
+  // hängengebliebener PayPal-Schritt im pm2-Log nachvollziehbar ist (#22).
+  if (paymentStep) console.warn(paymentAbortLogLine(sessionId, reason, paymentStep, detail));
+
   if (!analytics.isConfigured()) return res.json({ ok: false, skipped: true });
 
   return safely(async () => {
@@ -55,9 +75,11 @@ router.post('/abort', async (req, res) => {
     // Wir piggybacken auf appendScreenToSession — die Funktion macht ein
     // upsert via SessionID. screenId wird beim Abort als '_abort' getaggt
     // (taucht in ScreenHistory auf, damit die Sequenz klar bleibt).
-    const record = await analytics.appendScreenToSession(sessionId, `_abort:${reason}`, meta);
+    const screenId = paymentStep ? `_abort:${reason}:${paymentStep}` : `_abort:${reason}`;
+    const record = await analytics.appendScreenToSession(sessionId, screenId, meta);
     return { recordId: record?.id };
   }, res, 'abort');
 });
 
 module.exports = router;
+module.exports.paymentAbortLogLine = paymentAbortLogLine;

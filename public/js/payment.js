@@ -62,9 +62,11 @@ function initPaypalButtons() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
         showPaymentState('buttons');
+        startPaypalWatch(data.id);
         return data.id;
       } catch (err) {
         console.error('PayPal create order error:', err);
+        reportPaymentAbort('paypal_create_failed', 'payment_failed', { message: err && err.message });
         showPaymentState('error', 'Zahlung konnte nicht initialisiert werden.');
         throw err;
       }
@@ -74,6 +76,7 @@ function initPaypalButtons() {
       // Spinner bleibt durchgehend sichtbar — kein Zwischenstop nach Capture,
       // direkt zur Confirmation. PayPal-Capture + eTermin-Buchung sind aus
       // User-Sicht eine einzige verbindliche Aktion.
+      stopPaypalWatch();
       showPaymentState('processing');
       try {
         // Den vollständigen Buchungs-State mitschicken, damit der Server die
@@ -96,6 +99,7 @@ function initPaypalButtons() {
         const result = await res.json();
 
         if (!result.success) {
+          reportPaymentAbort('paypal_capture_failed', 'payment_failed', { orderId: data.orderID, message: result.error });
           showPaymentState('error', result.error || 'Zahlung fehlgeschlagen.');
           return;
         }
@@ -134,19 +138,103 @@ function initPaypalButtons() {
         }
       } catch (err) {
         console.error('PayPal capture error:', err);
+        reportPaymentAbort('paypal_capture_failed', 'payment_failed', { orderId: data.orderID, message: err && err.message });
         showPaymentState('error', 'Zahlung konnte nicht abgeschlossen werden.');
       }
     },
 
-    onCancel: () => {
+    onCancel: (data) => {
+      const orderId = (data && data.orderID) || (paypalWatch && paypalWatch.orderId);
+      stopPaypalWatch();
+      reportPaymentAbort('paypal_cancel', 'user_cancelled', { orderId });
       showPaymentState('buttons');
     },
 
     onError: (err) => {
       console.error('PayPal error:', err);
+      const orderId = paypalWatch && paypalWatch.orderId;
+      stopPaypalWatch();
+      reportPaymentAbort('paypal_error', 'payment_failed', { orderId, message: (err && err.message) || String(err) });
       showPaymentState('error', 'Ein Fehler ist aufgetreten. Bitte versuche es erneut.');
     }
   }).render('#paypal-button-container');
+}
+
+// ─── PayPal-Abbrüche erfassen (#22) ─────────────────────────────────────────
+// Ohne das hier erfuhr der Server nie, warum nach /create-order kein
+// /capture-order kam: abgebrochen, PayPal-Fehler oder PayPal-Fenster nie
+// zurückgekehrt (18.12.2026: iPhone/Firefox, Kunde kam nicht zurück).
+// Fail-soft: Meldung geht per keepalive raus, Fehler werden geschluckt.
+function reportPaymentAbort(step, reason, extra) {
+  try {
+    if (typeof window.getAnalyticsSessionId !== 'function') return;
+    fetch(API_BASE + '/api/analytics/abort', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        sessionId: window.getAnalyticsSessionId(),
+        reason,
+        step,
+        detail: Object.assign({ userAgent: navigator.userAgent }, extra || {})
+      })
+    }).catch(() => { /* fail-soft */ });
+  } catch (_) { /* fail-soft */ }
+}
+
+// Wächter zwischen create-order und onApprove/onCancel/onError. Kehrt der
+// Kunde in diesen Tab zurück (visibilitychange) und PayPal meldet sich kurz
+// danach nicht, ist das Fenster nicht sauber zurückgekommen → Hinweis zeigen
+// und melden. Fallback nach 10 Min. für Desktop-Popups, bei denen dieser Tab
+// sichtbar bleibt.
+const PAYPAL_RETURN_GRACE_MS = 4000;
+const PAYPAL_NO_RETURN_FALLBACK_MS = 10 * 60 * 1000;
+let paypalWatch = null;
+
+function startPaypalWatch(orderId) {
+  stopPaypalWatch();
+  const watch = { orderId, startedAt: Date.now(), reported: false, timers: [] };
+  const flag = (how) => {
+    if (paypalWatch !== watch || watch.reported) return;
+    watch.reported = true;
+    showPaypalReturnHint(true);
+    reportPaymentAbort('paypal_no_return', 'payment_failed', {
+      orderId, message: `${how} nach ${Math.round((Date.now() - watch.startedAt) / 1000)} s`
+    });
+  };
+  watch.onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - watch.startedAt < PAYPAL_RETURN_GRACE_MS) return;
+    watch.timers.push(setTimeout(() => flag('Tab wieder sichtbar'), PAYPAL_RETURN_GRACE_MS));
+  };
+  document.addEventListener('visibilitychange', watch.onVisible);
+  watch.timers.push(setTimeout(() => flag('Zeitüberschreitung'), PAYPAL_NO_RETURN_FALLBACK_MS));
+  paypalWatch = watch;
+  showPaypalReturnHint(false);
+}
+
+function stopPaypalWatch() {
+  if (!paypalWatch) return;
+  paypalWatch.timers.forEach(clearTimeout);
+  document.removeEventListener('visibilitychange', paypalWatch.onVisible);
+  paypalWatch = null;
+  showPaypalReturnHint(false);
+}
+
+function showPaypalReturnHint(show) {
+  const container = document.getElementById('paypal-button-container');
+  let hint = document.getElementById('paypal-return-hint');
+  if (!hint && show && container && container.parentNode) {
+    hint = document.createElement('p');
+    hint.id = 'paypal-return-hint';
+    hint.className = 'text-text-muted text-sm mt-3';
+    hint.setAttribute('role', 'status');
+    hint.textContent = 'Die Zahlung ist noch nicht abgeschlossen, es wurde nichts abgebucht. '
+      + 'Falls sich PayPal nicht geöffnet hat oder du nicht hierher zurückgekommen bist: '
+      + 'Tippe bitte erneut auf den PayPal-Button oder öffne die Buchung in Safari oder Chrome.';
+    container.parentNode.insertBefore(hint, container.nextSibling);
+  }
+  if (hint) hint.style.display = show ? '' : 'none';
 }
 
 function showPaymentState(state, errorMsg) {
