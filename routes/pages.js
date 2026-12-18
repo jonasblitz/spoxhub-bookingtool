@@ -1,6 +1,7 @@
 const path = require('path');
 const express = require('express');
 const router = express.Router();
+const { loadSites, repairService } = require('../lib/sites');
 
 router.get('/', (req, res) => {
   res.render('booking', {
@@ -12,7 +13,9 @@ router.get('/', (req, res) => {
     supabaseUrl:    process.env.SUPABASE_URL || '',
     supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
     // Umgebung: 'dev' zeigt ein sichtbares DEV-Badge (Verwechslungsschutz).
-    appEnv: process.env.APP_ENV || 'prod'
+    appEnv: process.env.APP_ENV || 'prod',
+    sites: loadSites(),
+    repairService: repairService()
   });
 });
 

@@ -356,10 +356,53 @@ async function redeemVoucherFromInput() {
 }
 window.redeemVoucherFromInput = redeemVoucherFromInput;
 
+// ─── Werkstatt-Tagestermin: keine Anzahlung ─────────────────────────────────
+
+/** Bezahl-Screen umschalten: Tagestermin = kein PayPal, kein Gutschein, direkt buchen. */
+function applyDepositMode() {
+  const panel = document.querySelector('[data-screen="payment"]');
+  if (!panel) return;
+  const noDeposit = !!window.isDayBooking?.();
+  const q = panel.querySelector('.screen-panel__question');
+  const hint = panel.querySelector('.screen-panel__hint');
+  if (q && !q.dataset.default) q.dataset.default = q.textContent;
+  if (hint && !hint.dataset.default) hint.dataset.default = hint.textContent;
+  if (q) q.textContent = noDeposit ? 'Termin verbindlich buchen' : q.dataset.default;
+  if (hint) hint.textContent = noDeposit
+    ? 'Keine Anzahlung nötig. Du bezahlst erst, wenn dein Rad fertig ist.'
+    : hint.dataset.default;
+  document.getElementById('paypal-button-container')?.classList.toggle('hidden', noDeposit);
+  document.getElementById('voucher-block')?.classList.toggle('hidden', noDeposit);
+  document.getElementById('no-deposit-block')?.classList.toggle('hidden', !noDeposit);
+  document.getElementById('deposit-row')?.classList.toggle('hidden', noDeposit);
+}
+window.applyDepositMode = applyDepositMode;
+
+async function bookWithoutDeposit() {
+  updateConsentState();
+  if (!BookingState.get('agbAccepted') || !BookingState.get('privacyAccepted')) {
+    showPaymentState('booking-error', 'Bitte bestätige AGB und Datenschutz.');
+    return;
+  }
+  const btn = document.getElementById('btn-book-no-deposit');
+  if (btn) btn.disabled = true;
+  BookingState.set('payment', null);
+  showPaymentState('processing');
+  try {
+    await window.confirmBooking();
+  } catch (err) {
+    console.error('Booking without deposit failed:', err);
+    showPaymentState('booking-error', err.message || 'Buchung fehlgeschlagen.');
+    if (btn) btn.disabled = false;
+  }
+}
+window.bookWithoutDeposit = bookWithoutDeposit;
+
 // Exposed for flow.js onEnter hook
 function onEnterPayment() {
   // Render price summary on this screen too
   if (typeof updatePriceSummary === 'function') updatePriceSummary();
+  applyDepositMode();
 
   // Restore consent checkboxes from state
   const agb = document.getElementById('consent-agb');

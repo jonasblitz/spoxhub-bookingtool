@@ -36,7 +36,9 @@
   // Iframe erzeugen
   const minHeight = parseInt(script.dataset.minHeight || '700', 10);
   const iframe = document.createElement('iframe');
-  iframe.src = baseUrl + '/';
+  // Standort vorgeben (data-standort="bremen"): Stadtwahl entfällt im Buchungstool.
+  const site = (script.dataset.standort || '').trim();
+  iframe.src = baseUrl + '/' + (site ? '?standort=' + encodeURIComponent(site) : '');
   iframe.title = 'Termin buchen — SpoxHub';
   iframe.allow = 'payment *; clipboard-write';
   iframe.loading = 'lazy';

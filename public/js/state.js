@@ -14,6 +14,8 @@ const BookingState = (() => {
 
   const defaults = {
     currentStep: 1,
+    // Standort-Kürzel (hamburg, bremen, syke) — erste Auswahl im Ablauf (#16)
+    site: null,
     locationType: null,
     address: null,
     geoResult: null,

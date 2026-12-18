@@ -32,7 +32,8 @@ class Shortcode {
     public function render( $atts = [], $content = null ): string {
         $atts = shortcode_atts(
             [
-                'refresh' => '0', // "1" → Cache umgehen (für Debug)
+                'refresh'  => '0', // "1" → Cache umgehen (für Debug)
+                'standort' => '',  // z. B. "bremen": Stadtwahl entfällt, nur dieser Standort
             ],
             $atts,
             'spoxhub_booking'
@@ -51,7 +52,11 @@ class Shortcode {
         // Markup ist HTML-Fragment vom Backend (bereits in <div class="spoxhub-booking">…</div> gewrappt).
         // Kein zusätzliches Wrapping nötig. Das Markup ist trusted (eigenes Backend),
         // daher KEIN wp_kses() — würde Attribute wie data-step zerstören.
-        return (string) $markup;
+        // Standort vorgeben (Mehrstandort): public/js/sites.js liest window.SPOXHUB_SITE.
+        $site   = strtolower( preg_replace( '/[^a-z0-9-]/i', '', (string) $atts['standort'] ) );
+        $preset = $site ? '<script>window.SPOXHUB_SITE = ' . wp_json_encode( $site ) . ';</script>' : '';
+
+        return $preset . (string) $markup;
     }
 
     /**
