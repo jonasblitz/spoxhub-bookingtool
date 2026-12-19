@@ -31,7 +31,8 @@ function siteClosed(req) {
 
 function spoxhubFail(res, err, what) {
   console.error(`[spoxhub] ${what} error:`, err.message);
-  const status = err.code === 'unbekannte_leistung' || err.status === 400 ? 400 : 502;
+  // Eingabefehler (unbekannte oder fehlende Leistung) sind 400, nur SpoxHub-Ausfälle 502.
+  const status = err.code === 'unbekannte_leistung' || err.code === 'ungueltig' || err.status === 400 ? 400 : 502;
   res.status(status).json({ error: `${what} konnte nicht geladen werden.` });
 }
 

@@ -5,6 +5,29 @@
 let currentMonth = null; // { year, month } (month 0-indexed)
 let selectedDate = null;
 let monthAvailability = {}; // { 'YYYY-MM-DD': { available, slotCount } }
+// Monat konnte nicht geladen werden: dann ist kein Tag wählbar (statt alle), und der
+// Kalender springt nicht in den nächsten Monat.
+let availabilityFailed = false;
+const LOAD_ERROR_TEXT = 'Die freien Termine konnten gerade nicht geladen werden. Bitte versuch es gleich noch einmal oder ruf uns an.';
+
+/** Antwort als Liste lesen; Fehlerstatus oder etwas anderes gilt als Ladefehler. */
+async function readList(res) {
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !Array.isArray(data)) throw new Error((data && data.error) || `HTTP ${res.status}`);
+  return data;
+}
+
+/** Hinweis im Terminbereich, wenn der Monat nicht geladen werden konnte. */
+function showAvailabilityError() {
+  const noSlots = document.getElementById('no-slots');
+  const placeholder = document.getElementById('slots-placeholder');
+  if (placeholder) placeholder.classList.add('hidden');
+  if (noSlots) {
+    if (noSlots.dataset.emptyText === undefined) noSlots.dataset.emptyText = noSlots.textContent;
+    noSlots.textContent = LOAD_ERROR_TEXT;
+    noSlots.classList.remove('hidden');
+  }
+}
 
 /**
  * Returns the LIST of calendar IDs the user is eligible to book in.
@@ -67,13 +90,14 @@ async function loadDropOffDays() {
     const services = (BookingState.get('selectedServices') || [])
       .filter(x => x && x.id).map(x => (x.quantity > 1 ? `${x.id}:${x.quantity}` : x.id));
     if (services.length) params.set('services', services.join(','));
-    const res = await fetch(`${API_BASE}/api/booking/drop-off-days?${params}`);
-    const data = await res.json();
+    const data = await readList(await fetch(`${API_BASE}/api/booking/drop-off-days?${params}`));
     monthAvailability = {};
-    if (Array.isArray(data)) data.forEach(d => { monthAvailability[d.date] = d; });
+    availabilityFailed = false;
+    data.forEach(d => { monthAvailability[d.date] = d; });
   } catch (err) {
     console.error('Drop-off days load error:', err);
     monthAvailability = {};
+    availabilityFailed = true;
   }
   if (grid) grid.style.opacity = '1';
   renderMonthCalendar();
@@ -268,16 +292,14 @@ async function loadMonthAvailability() {
     if (calIds.length > 0)      url += `&eligibleCalendarIds=${calIds.join(',')}`;
     if (serviceIds.length > 0)  url += `&serviceIds=${serviceIds.join(',')}`;
     url += getSpoxhubQuery();
-    const res = await fetch(url, { headers: getSpoxhubHeaders() });
-    const data = await res.json();
-
+    const data = await readList(await fetch(url, { headers: getSpoxhubHeaders() }));
     monthAvailability = {};
-    if (Array.isArray(data)) {
-      data.forEach(d => { monthAvailability[d.date] = d; });
-    }
+    availabilityFailed = false;
+    data.forEach(d => { monthAvailability[d.date] = d; });
   } catch (err) {
     console.error('Availability load error:', err);
     monthAvailability = {};
+    availabilityFailed = true;
   }
 
   if (grid) grid.style.opacity = '1';
@@ -291,6 +313,11 @@ async function loadMonthAvailability() {
 async function loadMonthAvailabilityAndAutoSelect(maxMonthsAhead = 3) {
   for (let attempt = 0; attempt <= maxMonthsAhead; attempt++) {
     await loadMonthAvailability();
+    // Ladefehler: im Monat bleiben und Hinweis zeigen, statt bis März weiterzuspringen.
+    if (availabilityFailed) {
+      showAvailabilityError();
+      return;
+    }
 
     // Find first available day in this month
     const firstAvailable = Object.entries(monthAvailability)
@@ -355,7 +382,7 @@ function renderMonthCalendar() {
     const isToday = date.getTime() === today.getTime();
     const isSelected = selectedDate && dateStr === formatDateStr(selectedDate);
     const avail = monthAvailability[dateStr];
-    const hasSlots = avail ? avail.available : !isPast;
+    const hasSlots = avail ? avail.available : (!isPast && !availabilityFailed);
     const isDisabled = isPast || !hasSlots;
 
     let cls = 'cal-day';
@@ -401,6 +428,10 @@ async function changeMonth(offset) {
   renderMonthCalendar();
   renderSlotsPlaceholder();
   await loadMonthAvailability();
+  if (availabilityFailed) {
+    showAvailabilityError();
+    return;
+  }
 
   // Auto-select first available day in new month
   const firstAvailable = Object.entries(monthAvailability)
@@ -474,7 +505,11 @@ async function loadSlots(dateStr) {
   if (placeholder) placeholder.classList.add('hidden');
   if (loading) loading.classList.remove('hidden');
   if (slotsGrid) slotsGrid.innerHTML = '';
-  if (noSlots) noSlots.classList.add('hidden');
+  if (noSlots) {
+    noSlots.classList.add('hidden');
+    // Text nach einem früheren Ladefehler zurücksetzen.
+    if (noSlots.dataset.emptyText !== undefined) noSlots.textContent = noSlots.dataset.emptyText;
+  }
 
   try {
     const pricing = BookingState.get('pricing');
@@ -490,8 +525,7 @@ async function loadSlots(dateStr) {
     if (calIds.length > 0)      slotUrl += `&eligibleCalendarIds=${calIds.join(',')}`;
     if (serviceIds.length > 0)  slotUrl += `&serviceIds=${serviceIds.join(',')}`;
     slotUrl += getSpoxhubQuery();
-    const res = await fetch(slotUrl, { headers: getSpoxhubHeaders() });
-    const slots = await res.json();
+    const slots = await readList(await fetch(slotUrl, { headers: getSpoxhubHeaders() }));
 
     if (loading) loading.classList.add('hidden');
 
@@ -518,7 +552,8 @@ async function loadSlots(dateStr) {
     console.error('Slots error:', err);
     if (loading) loading.classList.add('hidden');
     if (noSlots) {
-      noSlots.textContent = 'Fehler beim Laden der Termine.';
+      if (noSlots.dataset.emptyText === undefined) noSlots.dataset.emptyText = noSlots.textContent;
+      noSlots.textContent = LOAD_ERROR_TEXT;
       noSlots.classList.remove('hidden');
     }
   }
@@ -696,7 +731,7 @@ async function confirmBooking() {
       fetch(API_BASE + '/api/auth/magic-link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
+        body: JSON.stringify({ email, purpose: 'account' })
       }).catch(err => console.warn('[booking] account magic-link:', err.message));
     }
   } catch (_) { /* ignore */ }

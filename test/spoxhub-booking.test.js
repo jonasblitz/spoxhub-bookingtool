@@ -125,3 +125,31 @@ test('buildConfirmPayload: Gutschein, Werkstatt, ohne Rechnungsadresse', () => {
   assert.equal(p.is_test, true);
   assert.equal(p.bike.vehicle_type, 'ebike');
 });
+
+test('SPOXHUB_MAILS: Confirm bittet SpoxHub um die Kundenmail, Tagestermin nicht', () => {
+  const prev = process.env.SPOXHUB_MAILS;
+  try {
+    delete process.env.SPOXHUB_MAILS;
+    assert.equal(sx.spoxhubMails(), false);
+    assert.equal(sx.buildConfirmPayload({ customer: {}, bike: {} }, { holdId: 'h', selections: [] }).notify_customer, false);
+
+    process.env.SPOXHUB_MAILS = '1';
+    assert.equal(sx.spoxhubMails(), true);
+    assert.equal(sx.buildConfirmPayload({ customer: {}, bike: {} }, { holdId: 'h', selections: [] }).notify_customer, true);
+    const dropOff = sx.buildDropOffPayload(
+      { locationType: 'werkstatt', selectedSlot: { date: '2027-01-05', dayBooking: true }, customer: {}, bike: {} },
+      { selections: [], idempotencyKey: 'k' }
+    );
+    assert.equal('notify_customer' in dropOff, false);
+  } finally {
+    if (prev === undefined) delete process.env.SPOXHUB_MAILS;
+    else process.env.SPOXHUB_MAILS = prev;
+  }
+});
+
+test('toServiceSelections: „Mein Problem ist nicht in der Liste“ bucht die Reparatur-Leistung', () => {
+  const map = new Map([['recGXP2gtaUdTgemm', 'uuid-fehlersuche']]);
+  assert.deepEqual(sx.toServiceSelections([{ id: 'recIom1bOmDLuoQSu', quantity: 1 }], map), [{ service_id: 'uuid-fehlersuche', quantity: 1 }]);
+  assert.throws(() => sx.toServiceSelections([{ id: 'recUnbekannt' }], map), /nicht online buchbar/);
+  assert.throws(() => sx.toServiceSelections([], map), e => e.code === 'ungueltig');
+});

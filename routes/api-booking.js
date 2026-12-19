@@ -233,7 +233,9 @@ async function finalizeViaSpoxhub(state, { publicBase, notes, startDateTime, end
 
   const bookingId = data.order_number || data.order_id;
   console.log(`[spoxhub] booked order ${bookingId} (appointment ${data.appointment_id}${data.replayed ? ', replayed' : ''})`);
-  return afterSpoxhubBooking(state, bookingId, { publicBase, notes, startDateTime, endDateTime });
+  return afterSpoxhubBooking(state, bookingId, {
+    publicBase, notes, startDateTime, endDateTime, mailedBySpoxhub: spoxhub.spoxhubMails()
+  });
 }
 
 /**
@@ -289,7 +291,7 @@ async function finalizeDropOff(state, { publicBase }) {
  * Nach einer Buchung in SpoxHub (Termin oder Abgabetag): Airtable-Protokoll,
  * Kontakt-Webhook, Superchat, Newsletter, Bestätigungsmail, Analytics.
  */
-async function afterSpoxhubBooking(state, bookingId, { publicBase, notes, startDateTime, endDateTime, returnFrom = null }) {
+async function afterSpoxhubBooking(state, bookingId, { publicBase, notes, startDateTime, endDateTime, returnFrom = null, mailedBySpoxhub = false }) {
   const c = state.customer || {};
 
   // Airtable-Protokoll wie bisher; die eTermin-ID bleibt leer.
@@ -335,9 +337,12 @@ async function afterSpoxhubBooking(state, bookingId, { publicBase, notes, startD
     }).catch(e => console.error('[newsletter-webhook] async error:', e.message));
   }
 
-  // Bestätigungsmail: SpoxHub verschickt noch keine (#1354), also die eigene.
-  const ownMail = await mailer.canSend().catch(() => false);
-  if (ownMail) {
+  // Bestätigungsmail: mit SPOXHUB_MAILS=1 schickt SpoxHub sie samt Kalenderdatei
+  // (Spoxhub/spoxhub#1354), sonst die eigene. Tagestermine mailt weiter das Bookingtool.
+  const ownMail = !mailedBySpoxhub && await mailer.canSend().catch(() => false);
+  if (mailedBySpoxhub) {
+    console.log(`[spoxhub] Bestätigungsmail ${bookingId} kommt aus SpoxHub`);
+  } else if (ownMail) {
     mailer.sendBookingConfirmation({
       to:           c.email,
       bookingId,

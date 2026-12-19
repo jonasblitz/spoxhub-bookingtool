@@ -105,6 +105,10 @@
   <script src="js/payment.js"></script>
   <!-- flow.js last so it initializes after everything else -->
   <script src="js/flow.js"></script>
+  <% if (typeof debugPanel !== 'undefined' && debugPanel) { %>
+  <!-- TEMPORÄR: Debug-Fenster (BOOKING_DEBUG=1) -->
+  <script src="js/debug-panel.js"></script>
+  <% } %>
 
   <script>
     // Auth-Boot: nach Token suchen, Banner + Profilfelder vorbefüllen.

@@ -15,7 +15,9 @@ router.get('/', (req, res) => {
     // Umgebung: 'dev' zeigt ein sichtbares DEV-Badge (Verwechslungsschutz).
     appEnv: process.env.APP_ENV || 'prod',
     sites: loadSites(),
-    repairService: repairService()
+    repairService: repairService(),
+    // TEMPORÄR: Debug-Fenster (BOOKING_DEBUG=1, nie auf Prod)
+    debugPanel: require('../lib/debug-log').isEnabled()
   });
 });
 
