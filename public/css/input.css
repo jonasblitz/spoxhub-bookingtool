@@ -1,13 +1,5 @@
 @import './styles/design-tokens.css';
 
-/* ── Self-hosted Brush Up Font ── */
-@font-face {
-  font-family: 'Brush Up';
-  src: url('../fonts/BrushUp.ttf') format('truetype');
-  font-weight: 400;
-  font-display: swap;
-}
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -21,8 +13,9 @@
     @apply bg-purple-900 text-white font-body antialiased;
   }
 
+  /* Überschriften wie radblitz.de: Poppins Black, Headlines in Versalien */
   h1 {
-    @apply font-display text-neon-lime;
+    @apply font-display font-black uppercase text-neon-lime;
   }
 
   h2, h3 {
@@ -47,22 +40,20 @@
 
   /* ── Service-Card (Inspektion / Reparatur) ── */
   .service-card {
-    @apply bg-purple-800 border border-purple-600 rounded-xl p-6
+    @apply bg-purple-800 border-[3px] border-purple-600 rounded-xl p-6
            flex items-center gap-4 cursor-pointer
            transition-all duration-250
-           hover:border-neon-lime hover:shadow-neon-sm hover:scale-[1.02]
-           active:scale-[0.98];
+           hover:border-neon-lime;
   }
 
   .service-card.active {
-    @apply border-neon-lime shadow-neon bg-purple-700;
+    @apply border-neon-lime bg-purple-700;
   }
 
   /* Selected-State (z.B. "Ja, zusätzlich reparieren" Toggle) — pink */
   .service-card.selected {
     border-color: #e66eff;
     background-color: rgba(230, 110, 255, 0.12);
-    box-shadow: 0 0 12px rgba(230, 110, 255, 0.25);
   }
 
   .service-card__icon {
@@ -74,22 +65,35 @@
     @apply text-white text-lg font-body font-medium;
   }
 
-  /* ── CTA Button ── */
+  /* ── CTA Button ──
+     Wie radblitz.de: Pille mit dickem Rahmen, kein Glow.
+     Gefüllt (Lime) → beim Hover nur Rahmen. */
   .btn-cta {
-    @apply bg-neon-lime text-purple-900 font-bold uppercase tracking-wider
-           rounded-lg px-8 py-4 w-full text-center
-           transition-all duration-250
-           hover:bg-neon-lime-dark
+    @apply bg-neon-lime text-purple-900 font-black uppercase
+           border-[3px] border-solid border-neon-lime rounded-full
+           px-8 py-3.5 w-full text-center
+           transition-colors duration-250
            active:scale-[0.98]
-           disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:shadow-none;
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+
+  .btn-cta:hover:not(:disabled) {
+    @apply bg-transparent text-neon-lime;
+  }
+
+  /* Zweitrangige Aktion (Zurück): nur Rahmen, beim Hover gefüllt */
+  .btn-cta--outline {
+    @apply bg-transparent text-neon-lime;
+  }
+
+  .btn-cta--outline:hover:not(:disabled) {
+    @apply bg-neon-lime text-purple-900;
   }
 
   /* ── Sidebar / Buchungsübersicht ── */
+  /* Boxen wie radblitz.de: flach, dicker Lime-Rahmen, kein Schatten */
   .sidebar-card {
-    @apply rounded-xl p-6 shadow-card;
-    background: linear-gradient(160deg, rgba(107, 26, 117, 0.7) 0%, rgba(90, 0, 100, 0.85) 100%);
-    backdrop-filter: blur(12px);
-    border: 1px solid rgba(142, 77, 151, 0.4);
+    @apply rounded-2xl p-6 bg-purple-900 border-[3px] border-neon-lime;
   }
 
   .sidebar-item {
@@ -109,23 +113,24 @@
     @apply block text-neon-lime font-body font-bold text-xl mb-3;
   }
 
+  /* Eingabefelder: Linie in Lime, so dick wie der Button-Rahmen */
   .form-input {
-    @apply w-full bg-transparent border-b-2 border-purple-600
+    @apply w-full bg-transparent border-b-[3px] border-neon-lime
            text-white placeholder-purple-400 py-3 px-1
            transition-colors duration-250
-           focus:border-neon-lime focus:outline-none;
+           focus:bg-neon-lime/5 focus:outline-none;
   }
 
   .form-textarea {
-    @apply w-full bg-purple-800 border border-purple-600 rounded-lg
+    @apply w-full bg-purple-900 border-[3px] border-neon-lime rounded-lg
            text-white placeholder-purple-400 p-4 min-h-[100px] resize-y
            transition-colors duration-250
-           focus:border-neon-lime focus:outline-none;
+           focus:bg-neon-lime/5 focus:outline-none;
   }
 
   /* ── Info-Badge (z.B. "Alles was wir wissen müssen!") ── */
   .info-badge {
-    @apply bg-purple-800 border border-purple-600 rounded-xl p-5
+    @apply bg-purple-900 border-[3px] border-neon-lime rounded-xl p-5
            flex items-center gap-3 text-white;
   }
 
@@ -141,7 +146,7 @@
 
   /* ── Page Title ── */
   .page-title {
-    @apply font-display text-neon-lime text-4xl md:text-5xl lg:text-6xl
+    @apply font-display font-black text-neon-lime text-4xl md:text-5xl lg:text-6xl
            text-center uppercase tracking-wide;
   }
 
@@ -188,7 +193,7 @@
 
   /* ── Service Card (im Akkordeon) ── */
   .svc-card {
-    @apply bg-purple-900 border-2 border-purple-600 rounded-xl
+    @apply bg-purple-900 border-[3px] border-purple-600 rounded-xl
            p-5 cursor-pointer
            transition-all duration-250
            hover:border-neon-lime;
@@ -285,15 +290,14 @@
 
   /* ── Location Card ── */
   .location-card {
-    @apply bg-purple-800 border border-purple-600 rounded-xl p-6
+    @apply bg-purple-800 border-[3px] border-purple-600 rounded-xl p-6
            flex flex-col items-center gap-3 text-center cursor-pointer
            transition-all duration-250
-           hover:border-neon-lime hover:shadow-neon-sm hover:scale-[1.02]
-           active:scale-[0.98];
+           hover:border-neon-lime;
   }
 
   .location-card.active {
-    @apply border-neon-lime shadow-neon bg-purple-700;
+    @apply border-neon-lime bg-purple-700;
   }
 
   .location-card__icon {
@@ -310,7 +314,7 @@
 
   /* ── Bereich Pills ── */
   .bereich-pill {
-    @apply bg-purple-800 border border-purple-600 rounded-full
+    @apply bg-purple-800 border-[3px] border-purple-600 rounded-full
            px-5 py-2.5 text-sm font-body text-text-secondary
            cursor-pointer transition-all duration-250 min-h-[44px]
            hover:border-neon-lime hover:text-white;
@@ -322,15 +326,14 @@
 
   /* ── Leistung Card ── */
   .leistung-card {
-    @apply bg-purple-800 border border-purple-600 rounded-xl p-5
+    @apply bg-purple-800 border-[3px] border-purple-600 rounded-xl p-5
            cursor-pointer transition-all duration-250
-           hover:border-neon-lime hover:shadow-neon-sm;
+           hover:border-neon-lime;
   }
 
   .leistung-card.selected {
     border-color: #e66eff;
     background-color: rgba(230, 110, 255, 0.12);
-    box-shadow: 0 0 12px rgba(230, 110, 255, 0.25);
   }
 
   .leistung-card__name {
@@ -355,7 +358,7 @@
 
   /* ── Slot Card ── */
   .slot-card {
-    @apply bg-purple-800 border border-purple-600 rounded-lg
+    @apply bg-purple-800 border-[3px] border-purple-600 rounded-lg
            px-4 py-3 text-center text-white text-sm font-body
            cursor-pointer transition-all duration-250 min-h-[44px]
            hover:border-neon-lime hover:text-neon-lime;
@@ -428,10 +431,10 @@
   }
 
   .form-select {
-    @apply w-full bg-purple-800 border border-purple-600 rounded-lg
+    @apply w-full bg-purple-900 border-[3px] border-neon-lime rounded-lg
            text-white py-3 px-3 font-body
            transition-colors duration-250
-           focus:border-neon-lime focus:outline-none
+           focus:bg-neon-lime/5 focus:outline-none
            appearance-none cursor-pointer;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 5l3 3 3-3' stroke='%23B280B9' stroke-width='1.5'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
@@ -474,7 +477,7 @@
 
   /* ── Mock Payment ── */
   .mock-payment {
-    @apply relative bg-purple-800 border border-purple-600 rounded-xl p-6;
+    @apply relative bg-purple-900 border-[3px] border-neon-lime rounded-xl p-6;
   }
 
   .mock-payment__overlay {
@@ -521,7 +524,7 @@
   width: 20px;
   height: 20px;
   border-radius: 4px;
-  border: 2px solid #8E4D97;
+  border: 3px solid #E8FF00;
   background: #3D0046;
   cursor: pointer;
   appearance: none;
@@ -539,8 +542,8 @@
 .checkbox-input:checked::after {
   content: '';
   position: absolute;
-  left: 5px;
-  top: 2px;
+  left: 4px;
+  top: 1px;
   width: 6px;
   height: 10px;
   border: solid #3D0046;
@@ -695,43 +698,6 @@
   }
 }
 
-/* ── CTA glow (outside layers for specificity) ── */
-
-.btn-cta:not(:disabled) {
-  box-shadow: 0 0 20px rgba(232, 255, 0, 0.25), 0 4px 16px rgba(0, 0, 0, 0.3);
-}
-
-.btn-cta:not(:disabled):hover {
-  box-shadow: 0 0 30px rgba(232, 255, 0, 0.4), 0 4px 20px rgba(0, 0, 0, 0.3);
-  transform: translateY(-1px);
-}
-
-@keyframes ctaPulse {
-  0%, 100% { box-shadow: 0 0 20px rgba(232, 255, 0, 0.25), 0 4px 16px rgba(0, 0, 0, 0.3); }
-  50% { box-shadow: 0 0 35px rgba(232, 255, 0, 0.45), 0 4px 20px rgba(0, 0, 0, 0.3); }
-}
-
-.btn-cta.pulse:not(:disabled) {
-  animation: ctaPulse 2s ease-in-out infinite;
-}
-
-/* ── Card visual depth (outside layers for specificity) ── */
-
-.service-card,
-.location-card {
-  background: linear-gradient(135deg, #6B1A75 0%, #5A0064 100%);
-}
-
-.service-card:hover,
-.location-card:hover {
-  background: linear-gradient(135deg, #7D3386 0%, #6B1A75 100%);
-}
-
-.service-card.active,
-.location-card.active {
-  background: linear-gradient(135deg, #7D3386 0%, #5A0064 100%);
-}
-
 /* ── Service card + tooltip overrides (outside layers for specificity) ── */
 
 .svc-card__tooltip {
@@ -758,7 +724,7 @@
 
 .svc-card {
   background-color: #3D0046;
-  border: 2px solid #8E4D97;
+  border: 3px solid #8E4D97;
   border-radius: 12px;
   padding: 20px;
   cursor: pointer;
@@ -772,7 +738,6 @@
 .svc-card.selected {
   border-color: #e66eff;
   background-color: rgba(230, 110, 255, 0.10);
-  box-shadow: 0 0 16px rgba(230, 110, 255, 0.20);
 }
 
 .accordion-header {
@@ -781,7 +746,7 @@
   align-items: center;
   justify-content: space-between;
   background-color: #6B1A75;
-  border: 2px solid #8E4D97;
+  border: 3px solid #8E4D97;
   border-radius: 12px;
   padding: 16px 20px;
   text-align: left;
@@ -815,7 +780,7 @@
 }
 
 .accordion-body {
-  border: 2px solid #E8FF00;
+  border: 3px solid #E8FF00;
   border-top: none;
   border-bottom-left-radius: 12px;
   border-bottom-right-radius: 12px;
@@ -827,7 +792,7 @@
 
 .slot-btn {
   background-color: #6B1A75;
-  border: 2px solid #8E4D97;
+  border: 3px solid #8E4D97;
   border-radius: 8px;
   padding: 10px 12px;
   text-align: center;
@@ -851,7 +816,6 @@
   color: #3D0046;
   border-color: #E8FF00;
   font-weight: 700;
-  box-shadow: 0 0 16px rgba(232, 255, 0, 0.3);
 }
 
 .slot-btn.selected:hover {
@@ -865,7 +829,6 @@
   color: #3D0046;
   font-weight: 700;
   transform: scale(1.2);
-  box-shadow: 0 0 20px rgba(232, 255, 0, 0.4);
   border-radius: 8px;
 }
 
@@ -1089,12 +1052,10 @@
   position: sticky;
   top: 32px;
   margin-top: 8px;
-  border-radius: 16px;
+  border-radius: 20px;
   padding: 24px;
-  background: linear-gradient(160deg, rgba(107, 26, 117, 0.7) 0%, rgba(90, 0, 100, 0.85) 100%);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(142, 77, 151, 0.4);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  background: #5A0064;
+  border: 3px solid #E8FF00;
   max-height: calc(100vh - 48px);
   overflow-y: auto;
 }
@@ -1178,7 +1139,7 @@
   left: 0;
   right: 0;
   background: #3D0046;
-  border-bottom: 1px solid rgba(142, 77, 151, 0.6);
+  border-bottom: 3px solid #E8FF00;
   border-radius: 0 0 20px 20px;
   padding: calc(10px + env(safe-area-inset-top)) 20px 24px;
   max-height: 75vh;
@@ -1350,7 +1311,7 @@ body {
 
 /* ── Upload Dropzone ── */
 .upload-dropzone {
-  border: 2px dashed rgba(232, 255, 0, 0.3);
+  border: 3px dashed rgba(232, 255, 0, 0.6);
   border-radius: 0.75rem;
   padding: 2rem;
   text-align: center;
@@ -1359,7 +1320,7 @@ body {
 }
 .upload-dropzone:hover,
 .upload-dropzone.drag-over {
-  border-color: rgba(232, 255, 0, 0.6);
+  border-color: #E8FF00;
   background-color: rgba(232, 255, 0, 0.05);
 }
 .upload-dropzone__content {
@@ -1482,10 +1443,9 @@ body {
   background: #5a0064; /* purple-900 */
   color: #ffffff;
   padding: 2.25rem 2rem 1.75rem;
-  border-radius: 16px; /* radius.lg */
+  border-radius: 20px;
   width: min(440px, 90vw);
-  box-shadow: 0 8px 28px rgba(90, 0, 100, 0.4);
-  border: 1px solid #7d3386; /* purple-700 */
+  border: 3px solid #e8ff00; /* wie Boxen: dicker Lime-Rahmen */
 }
 .auth-modal__close {
   position: absolute; top: 0.5rem; right: 0.75rem;
@@ -1521,7 +1481,7 @@ body {
   padding: 0.7rem 0.85rem;
   background: rgba(255, 255, 255, 0.06);
   color: #ffffff;
-  border: 1px solid #7d3386;
+  border: 3px solid #e8ff00;
   border-radius: 8px; /* radius.md */
   font-size: 1rem;
   font-family: inherit;
@@ -1532,26 +1492,25 @@ body {
 .auth-modal__form input::placeholder { color: rgba(214, 179, 219, 0.6); }
 .auth-modal__form input:focus {
   outline: none;
-  border-color: #e8ff00; /* focus-ring: neon-lime */
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 0 0 3px rgba(232, 255, 0, 0.2);
+  background: rgba(232, 255, 0, 0.08);
 }
 .auth-modal__submit {
   width: 100%;
   padding: 0.75rem 1rem;
   background: #e8ff00; /* neon-lime CTA */
   color: #3d0046; /* purple-950 — NIE Weiß auf Lime */
-  border: 0;
+  border: 3px solid #e8ff00; /* dicker Rahmen wie radblitz.de */
   border-radius: 999px; /* pill */
   cursor: pointer;
-  font-weight: 700;
+  font-weight: 900;
+  text-transform: uppercase;
   font-size: 0.95rem;
   font-family: inherit;
-  transition: background 150ms ease, box-shadow 150ms ease;
+  transition: background 150ms ease, color 150ms ease;
 }
 .auth-modal__submit:hover:not(:disabled) {
-  background: #c8db00; /* neon-lime-dark */
-  box-shadow: 0 0 20px rgba(232, 255, 0, 0.3); /* shadow.glow */
+  background: transparent;
+  color: #e8ff00;
 }
 .auth-modal__submit:disabled { opacity: 0.5; cursor: default; }
 .auth-modal__label-hint {
@@ -1615,7 +1574,7 @@ body {
   width: 100%;
   padding: 0.65rem 1rem;
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #7d3386;
+  border: 3px solid #7d3386;
   border-radius: 999px;
   color: #ffffff;
   font-weight: 600;
@@ -1672,7 +1631,7 @@ body {
   padding: 0.7rem 0.85rem;
   background: rgba(255, 255, 255, 0.06);
   color: #ffffff;
-  border: 1px solid #7d3386;
+  border: 3px solid #e8ff00;
   border-radius: 8px;
   font-size: 1rem;
   font-family: inherit;
@@ -1682,9 +1641,7 @@ body {
 .onboard-password input::placeholder { color: rgba(214, 179, 219, 0.6); }
 .onboard-password input:focus {
   outline: none;
-  border-color: #e8ff00;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 0 0 3px rgba(232, 255, 0, 0.2);
+  background: rgba(232, 255, 0, 0.08);
 }
 /* Chrome-Autofill Override — sonst wird Feld gelb/weiß */
 .onboard-password input:-webkit-autofill,
@@ -1880,7 +1837,7 @@ body {
   padding: 0.55rem 0.75rem;
   background: rgba(255, 255, 255, 0.06);
   color: #ffffff;
-  border: 1px solid #7d3386;
+  border: 3px solid #e8ff00;
   border-radius: 8px;
   font-size: 0.95rem;
   font-family: inherit;
@@ -1890,9 +1847,7 @@ body {
 .portal-form input:focus,
 .portal-bike-form input:focus {
   outline: none;
-  border-color: #e8ff00;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 0 0 3px rgba(232, 255, 0, 0.2);
+  background: rgba(232, 255, 0, 0.08);
 }
 .portal-form input:disabled { opacity: 0.6; cursor: not-allowed; }
 .portal-form-row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
@@ -1951,7 +1906,7 @@ body {
   align-items: flex-start;
   padding: 0.7rem 0.9rem;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid #7d3386;
+  border: 3px solid #8e4d97;
   border-radius: 8px;
   cursor: pointer;
   font-family: inherit;
@@ -1967,7 +1922,6 @@ body {
 .bike-chooser__card.is-selected {
   border-color: #e8ff00;
   background: rgba(232, 255, 0, 0.1);
-  box-shadow: 0 0 0 2px rgba(232, 255, 0, 0.25);
 }
 .bike-chooser__label { font-weight: 700; font-size: 0.95rem; }
 .bike-chooser__sub {
