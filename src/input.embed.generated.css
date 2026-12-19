@@ -40,14 +40,14 @@
 
   /* ── Service-Card (Inspektion / Reparatur) ── */
   .service-card {
-    @apply bg-purple-800 border-[3px] border-purple-600 rounded-xl p-6
+    @apply bg-transparent border-[3px] border-purple-600 rounded-xl p-6
            flex items-center gap-4 cursor-pointer
            transition-all duration-250
            hover:border-neon-lime;
   }
 
   .service-card.active {
-    @apply border-neon-lime bg-purple-700;
+    @apply border-neon-lime bg-transparent;
   }
 
   /* Selected-State (z.B. "Ja, zusätzlich reparieren" Toggle) — pink */
@@ -193,7 +193,7 @@
 
   /* ── Service Card (im Akkordeon) ── */
   .svc-card {
-    @apply bg-purple-900 border-[3px] border-purple-600 rounded-xl
+    @apply bg-transparent border-[3px] border-purple-600 rounded-xl
            p-5 cursor-pointer
            transition-all duration-250
            hover:border-neon-lime;
@@ -290,14 +290,14 @@
 
   /* ── Location Card ── */
   .location-card {
-    @apply bg-purple-800 border-[3px] border-purple-600 rounded-xl p-6
+    @apply bg-transparent border-[3px] border-purple-600 rounded-xl p-6
            flex flex-col items-center gap-3 text-center cursor-pointer
            transition-all duration-250
            hover:border-neon-lime;
   }
 
   .location-card.active {
-    @apply border-neon-lime bg-purple-700;
+    @apply border-neon-lime bg-transparent;
   }
 
   .location-card__icon {
@@ -326,7 +326,7 @@
 
   /* ── Leistung Card ── */
   .leistung-card {
-    @apply bg-purple-800 border-[3px] border-purple-600 rounded-xl p-5
+    @apply bg-transparent border-[3px] border-purple-600 rounded-xl p-5
            cursor-pointer transition-all duration-250
            hover:border-neon-lime;
   }
@@ -358,7 +358,7 @@
 
   /* ── Slot Card ── */
   .slot-card {
-    @apply bg-purple-800 border-[3px] border-purple-600 rounded-lg
+    @apply bg-transparent border-[3px] border-purple-600 rounded-lg
            px-4 py-3 text-center text-white text-sm font-body
            cursor-pointer transition-all duration-250 min-h-[44px]
            hover:border-neon-lime hover:text-neon-lime;
@@ -723,7 +723,7 @@
 }
 
 .svc-card {
-  background-color: #3D0046;
+  background-color: transparent;
   border: 3px solid #8E4D97;
   border-radius: 12px;
   padding: 20px;
@@ -1961,4 +1961,43 @@
   padding: 0.3rem 0.5rem;
   text-shadow: 0 1px 2px rgba(0,0,0,0.6);
   pointer-events: none;
+}
+
+/* ── Zusammenfassung „Deine Buchung“: Lime-Fläche (Design 19.12.) ──
+   Gilt für die Desktop-Sidebar und den mobilen Drawer. Die Inhalte
+   kommen teils aus sidebar-updater.js mit hellen Textklassen, die hier
+   auf Lila umgestellt werden. */
+.summary-sidebar,
+.mobile-drawer__sheet {
+  background: #E8FF00;
+  border-color: #E8FF00;
+  color: #3D0046;
+}
+.summary-sidebar h3,
+.mobile-drawer__sheet h3,
+.summary-sidebar #sb-total {
+  color: #5A0064;
+}
+.summary-sidebar :is(.text-white, .text-neon-lime, .text-text-secondary, .summary-value),
+.mobile-drawer__sheet :is(.text-white, .text-neon-lime, .text-text-secondary, .summary-value) {
+  color: #3D0046;
+}
+.summary-sidebar :is(.text-text-muted, .text-purple-400, .summary-label),
+.mobile-drawer__sheet :is(.text-text-muted, .text-purple-400, .summary-label) {
+  color: rgba(61, 0, 70, 0.7);
+}
+.summary-sidebar .text-purple-400:hover,
+.mobile-drawer__sheet .text-purple-400:hover {
+  color: #B91C1C;
+}
+.summary-sidebar .bg-neon-lime,
+.mobile-drawer__sheet .bg-neon-lime {
+  background-color: #5A0064;
+}
+.summary-sidebar :is(.border-purple-600, [class*="border-purple-700"]),
+.mobile-drawer__sheet :is(.border-purple-600, [class*="border-purple-700"]) {
+  border-color: rgba(61, 0, 70, 0.25);
+}
+.mobile-drawer__sheet .mobile-drawer__handle {
+  background: rgba(61, 0, 70, 0.3);
 }
