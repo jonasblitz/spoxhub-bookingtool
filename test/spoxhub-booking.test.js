@@ -146,3 +146,10 @@ test('SPOXHUB_MAILS: Confirm bittet SpoxHub um die Kundenmail, Tagestermin nicht
     else process.env.SPOXHUB_MAILS = prev;
   }
 });
+
+test('toServiceSelections: „Mein Problem ist nicht in der Liste“ bucht die Reparatur-Leistung', () => {
+  const map = new Map([['recGXP2gtaUdTgemm', 'uuid-fehlersuche']]);
+  assert.deepEqual(sx.toServiceSelections([{ id: 'recIom1bOmDLuoQSu', quantity: 1 }], map), [{ service_id: 'uuid-fehlersuche', quantity: 1 }]);
+  assert.throws(() => sx.toServiceSelections([{ id: 'recUnbekannt' }], map), /nicht online buchbar/);
+  assert.throws(() => sx.toServiceSelections([], map), e => e.code === 'ungueltig');
+});

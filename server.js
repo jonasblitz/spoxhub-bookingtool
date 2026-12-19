@@ -49,6 +49,19 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
+// TEMPORÄR: Debug-Protokoll (BOOKING_DEBUG=1, nie auf Prod), siehe lib/debug-log.js.
+const debugLog = require('./lib/debug-log');
+app.use('/api', debugLog.middleware);
+app.get('/api/debug/log', (req, res) => {
+  if (!debugLog.isEnabled()) return res.status(404).end();
+  res.set('Cache-Control', 'no-store');
+  res.json({ entries: debugLog.since(Number(req.query.since) || 0) });
+});
+app.get('/debug', (req, res) => {
+  if (!debugLog.isEnabled()) return res.status(404).end();
+  res.send('<!doctype html><meta charset="utf-8"><title>Bookingtool Debug</title><body style="margin:0"><script>window.BOOKING_DEBUG_FULL=true</script><script src="js/debug-panel.js"></script></body>');
+});
+
 // Routes
 app.use('/', require('./routes/pages'));
 app.use('/einsatzgebiet', require('./routes/public-map'));
