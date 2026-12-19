@@ -92,6 +92,33 @@ router.post('/lookup', async (req, res) => {
 // Schickt einen Magic-Link an die Email. Antwortet immer "ok" auch wenn
 // die Email keinen User hat (Anti-Enumeration).
 
+/**
+ * Gibt es schon ein Supabase-Konto zu dieser Adresse? GoTrue-Admin-Suche (`filter`
+ * sucht per ILIKE), danach exakter Vergleich. Im Zweifel false: dann geht der Link
+ * wie bisher raus, statt eine gewünschte Konto-Anlage zu verschlucken.
+ */
+async function authUserExists(email) {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return false;
+  try {
+    const r = await fetch(
+      `${url.replace(/\/$/, '')}/auth/v1/admin/users?per_page=50&filter=${encodeURIComponent(email)}`,
+      { headers: { apikey: key, Authorization: `Bearer ${key}` } }
+    );
+    if (!r.ok) {
+      console.warn('[auth] Kontosuche fehlgeschlagen:', r.status);
+      return false;
+    }
+    const data = await r.json();
+    const users = Array.isArray(data) ? data : (data.users || []);
+    return users.some(u => String(u.email || '').toLowerCase() === email);
+  } catch (err) {
+    console.warn('[auth] Kontosuche fehlgeschlagen:', err.message);
+    return false;
+  }
+}
+
 router.post('/magic-link', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   if (!email || !email.includes('@')) {
@@ -101,6 +128,12 @@ router.post('/magic-link', async (req, res) => {
     return res.status(503).json({ error: 'auth not configured on server' });
   }
   try {
+    // Konto-Anlage nach der Buchung: Wer schon ein Konto hat, bekommt keine Mail
+    // (sonst kommt nach jeder Buchung ein Anmeldelink, den niemand angefordert hat).
+    if (req.body?.purpose === 'account' && await authUserExists(email)) {
+      console.log('[auth] Konto existiert schon, kein Link nach der Buchung');
+      return res.json({ ok: true });
+    }
     const authClient = supabase.getAuthClient();
     const emailRedirectTo = `${publicBaseUrl(req)}/api/auth/callback`;
     const { error } = await authClient.auth.signInWithOtp({
@@ -326,3 +359,4 @@ router.post('/logout', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.authUserExists = authUserExists;
