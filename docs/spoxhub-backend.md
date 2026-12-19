@@ -14,6 +14,10 @@ SPOXHUB_API_URL=https://api.dev.spoxhub.io   # Prod: https://api.spoxhub.io
 SPOXHUB_API_KEY=<Kanal-Schlüssel mit Scope booking:write>
 ```
 
+Optional `SPOXHUB_MAILS=1`: SpoxHub schickt die Bestätigungsmail (mit `termin.ics`),
+das Bookingtool dann keine. Erst setzen, wenn `admin-mail` mit Spoxhub/spoxhub#1893
+im jeweiligen Supabase-Projekt deployt ist.
+
 Danach `pm2 restart spoxhub-booking-dev`. Zurück auf eTermin: Zeile entfernen
 oder `BOOKING_BACKEND=etermin`, neu starten.
 
@@ -29,7 +33,7 @@ nie ins Repo (das Repo ist öffentlich).
 | Buchung | eTermin-Termin, n8n legt den Auftrag an | `POST /v1/booking/confirm` legt Kunde, Rad, Auftrag und Termin an |
 | Auto-Pause, n8n-Order-Webhook | ja | nein (sonst doppelter Auftrag) |
 | Airtable-Protokoll, Kontakt-Webhook, Superchat, Newsletter | ja | ja |
-| Bestätigungsmail | eTermin oder eigener Mailer | nur eigener Mailer (SpoxHub-Mails kommen mit Spoxhub/spoxhub#1354) |
+| Bestätigungsmail | eTermin oder eigener Mailer | eigener Mailer; mit `SPOXHUB_MAILS=1` aus SpoxHub mit Kalenderdatei (Spoxhub/spoxhub#1354), Tagestermine weiter eigener Mailer |
 | Anzahlung, Erstattung bei Fehler | Bookingtool | Bookingtool |
 
 Leistungen werden über die Airtable-ID zugeordnet: SpoxHub liefert sie in
@@ -42,7 +46,6 @@ als Testbuchung (`is_test`) nach SpoxHub.
 ## Noch nicht abgedeckt
 
 - Rabatt-Gutscheine (z. B. HERBSTBLITZ26) buchen in SpoxHub keine Rabatt-Position.
-- Termine erscheinen nicht in eTermin (Spiegelung: Spoxhub/spoxhub#1356).
 - Storno-/Umbuchungs-Link für Kunden (Spoxhub/spoxhub#1355).
 - Frontdesk- und Portal-Wege (`/api/v1`, `/api/portal`) buchen weiter in eTermin.
 
