@@ -696,7 +696,7 @@ async function confirmBooking() {
       fetch(API_BASE + '/api/auth/magic-link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
+        body: JSON.stringify({ email, purpose: 'account' })
       }).catch(err => console.warn('[booking] account magic-link:', err.message));
     }
   } catch (_) { /* ignore */ }
