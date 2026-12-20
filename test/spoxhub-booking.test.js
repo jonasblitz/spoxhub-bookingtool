@@ -153,3 +153,16 @@ test('toServiceSelections: „Mein Problem ist nicht in der Liste“ bucht die R
   assert.throws(() => sx.toServiceSelections([{ id: 'recUnbekannt' }], map), /nicht online buchbar/);
   assert.throws(() => sx.toServiceSelections([], map), e => e.code === 'ungueltig');
 });
+
+test('reminderEterminIds: nur gesetzte eTermin-Kennungen, robust bei leerer Antwort', () => {
+  const ids = sx.reminderEterminIds({
+    appointments: [
+      { appointment_id: 'a1', etermin_booking_id: 'et-1' },
+      { appointment_id: 'a2', etermin_booking_id: null },
+      { appointment_id: 'a3', etermin_booking_id: 42 }
+    ]
+  });
+  assert.deepEqual([...ids], ['et-1', '42']);
+  assert.equal(sx.reminderEterminIds(null).size, 0);
+  assert.equal(sx.reminderEterminIds({}).size, 0);
+});
