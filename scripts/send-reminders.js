@@ -12,6 +12,10 @@
  * Cron (PROD; stündlich reicht, da idempotent):
  *   0 * * * * cd /opt/spoxhub/bookingTool && /usr/bin/node scripts/send-reminders.js >> /var/log/spoxhub-reminders.log 2>&1
  *
+ * Übergang zu SpoxHub (SPOXHUB_MAILS=1): Termine, an die SpoxHub selbst erinnert
+ * (GET /v1/booking/reminders, Spoxhub/spoxhub#1354), werden hier ausgelassen. Ist SpoxHub
+ * nicht erreichbar, erinnert dieses Skript wie bisher alle (lieber doppelt als gar nicht).
+ *
  * Flags:
  *   --dry-run   nichts senden, nur anzeigen, was gesendet würde (kein Store-Write)
  *   --seed      Cutover: aktuelles 24-h-Fenster als „schon erinnert" markieren OHNE
@@ -27,6 +31,7 @@ const etermin = require('../lib/etermin');
 const mailer = require('../lib/mailer');
 const { loadCalendars } = require('../lib/calendars');
 const { isAutoPauseApt } = require('../lib/auto-pause');
+const spoxhub = require('../lib/spoxhub-booking');
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const SEED = process.argv.includes('--seed');
@@ -89,7 +94,18 @@ async function main() {
   const endDate = new Date(now + 2 * 24 * 3600 * 1000).toISOString().slice(0, 10);
 
   const store = loadStore();
-  let considered = 0, sent = 0, failed = 0, alreadySent = 0, outOfWindow = 0, skipped = 0;
+  let considered = 0, sent = 0, failed = 0, alreadySent = 0, outOfWindow = 0, skipped = 0, bySpoxhub = 0;
+
+  // Termine, an die SpoxHub erinnert, nicht noch einmal anschreiben.
+  let spoxhubIds = new Set();
+  if (spoxhub.spoxhubMails() && spoxhub.isConfigured()) {
+    try {
+      spoxhubIds = await spoxhub.getSpoxhubReminderIds({ from: now, to: now + 2 * 24 * 3600 * 1000 });
+      console.log(`SpoxHub erinnert selbst an ${spoxhubIds.size} Termin(e) im Zeitraum.`);
+    } catch (e) {
+      console.warn(`⚠️  SpoxHub-Erinnerungen nicht abrufbar (${e.message}) — erinnere alle wie bisher.`);
+    }
+  }
 
   for (const cal of calendars) {
     const calId = Number(cal.id);
@@ -121,6 +137,10 @@ async function main() {
 
       const id = String(a.ID || a.ExternalID || `${calId}:${a.StartDateTime}`);
       if (store[id]) { alreadySent++; continue; }
+      if ((a.ID && spoxhubIds.has(String(a.ID))) || (a.ExternalID && spoxhubIds.has(String(a.ExternalID)))) {
+        bySpoxhub++;
+        continue;
+      }
 
       // <24h vor Termin gebucht? Dann war die Buchung selbst schon der „Vorlauf"
       // und die Bestätigung deckt den Hinweis ab → keine separate Erinnerung
@@ -179,7 +199,7 @@ async function main() {
 
   if (!DRY_RUN) saveStore(store);
 
-  console.log(`\nFertig. betrachtet=${considered} gesendet=${sent} fehlgeschlagen=${failed} bereits=${alreadySent} außerhalb=${outOfWindow} übersprungen=${skipped}`);
+  console.log(`\nFertig. betrachtet=${considered} gesendet=${sent} fehlgeschlagen=${failed} bereits=${alreadySent} außerhalb=${outOfWindow} übersprungen=${skipped} spoxhub=${bySpoxhub}`);
 }
 
 main().catch(e => { console.error('[reminders] fatal:', e); process.exit(1); });

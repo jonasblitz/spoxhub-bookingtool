@@ -16,7 +16,9 @@ SPOXHUB_API_KEY=<Kanal-Schlüssel mit Scope booking:write>
 
 Optional `SPOXHUB_MAILS=1`: SpoxHub schickt die Bestätigungsmail (mit `termin.ics`),
 das Bookingtool dann keine. Erst setzen, wenn `admin-mail` mit Spoxhub/spoxhub#1893
-im jeweiligen Supabase-Projekt deployt ist.
+im jeweiligen Supabase-Projekt deployt ist. SpoxHub erinnert diese Kunden auch 24 h vorher
+(Spoxhub/spoxhub#1922); `scripts/send-reminders.js` fragt dann `GET /v1/booking/reminders` und lässt
+diese Termine aus. Ist SpoxHub nicht erreichbar, erinnert das Skript wie bisher alle.
 
 Danach `pm2 restart spoxhub-booking-dev`. Zurück auf eTermin: Zeile entfernen
 oder `BOOKING_BACKEND=etermin`, neu starten.
