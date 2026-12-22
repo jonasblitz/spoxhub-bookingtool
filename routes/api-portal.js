@@ -505,6 +505,27 @@ router.post('/appointments/:externalId/move', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ─── POST /api/portal/appointments/:externalId/release ─────────────────────
+// Auftrag früher fertig als geplant: SpoxHub gibt die Zeit frei. Löscht nur den eTermin-Eintrag, ohne
+// Storno in Airtable, Erstattung oder Nachricht an den Kunden (deleteAppointment: sendemail=0).
+
+router.post('/appointments/:externalId/release', async (req, res) => {
+  const { externalId } = req.params;
+  // Nur die ExternalID (UUID): Mit der Zahl aus der Terminliste löscht eTermin nicht zuverlässig.
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(externalId)) {
+    return res.status(400).json({ error: 'externalId (UUID) erforderlich' });
+  }
+  try {
+    await etermin.deleteAppointment(externalId);
+    res.json({ ok: true, deleted: true });
+  } catch (err) {
+    // Schon von Hand gelöscht: Ziel erreicht.
+    if (/\(404\)/.test(String(err.message || ''))) return res.json({ ok: true, deleted: false });
+    console.error('[portal] release error:', err.message);
+    res.status(502).json({ error: err.message });
+  }
+});
+
 // ─── GET /api/portal/config ────────────────────────────────────────────────
 // Liest die globale Konfiguration (Tabelle Konfiguration, Label="global")
 // für das Portal-UI.
