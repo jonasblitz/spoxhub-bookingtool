@@ -45,7 +45,7 @@ module.exports = {
       },
 
       fontFamily: {
-        display: ['"Brush Up"', 'cursive'],
+        display: ['Poppins', 'system-ui', 'sans-serif'], // Headlines mit font-black
         body:    ['Poppins', 'system-ui', 'sans-serif'],
         label:   ['Poppins', 'system-ui', 'sans-serif'],
       },
