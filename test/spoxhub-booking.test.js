@@ -166,3 +166,30 @@ test('reminderEterminIds: nur gesetzte eTermin-Kennungen, robust bei leerer Antw
   assert.equal(sx.reminderEterminIds(null).size, 0);
   assert.equal(sx.reminderEterminIds({}).size, 0);
 });
+
+test('Tagestermin: Wunsch-Fertigstellung geht als Zeitpunkt mit, ein Wunsch vor der Abgabe nicht', () => {
+  const state = readyWish => ({
+    locationType: 'werkstatt', customer: {}, bike: {}, readyWish,
+    selectedSlot: { date: '2027-01-05', dayBooking: true, dropOffFrom: '08:00', dropOffTo: '18:00' }
+  });
+  const sent = w => sx.buildDropOffPayload(state(w), { selections: [] }).requested_ready_at;
+  assert.equal(new Date(sent({ date: '2027-01-06', time: '15:00' })).toISOString(), '2027-01-06T14:00:00.000Z');
+  // Ohne Uhrzeit: Ende des Abgabezeitraums
+  assert.equal(new Date(sent({ date: '2027-01-06', time: '' })).toISOString(), '2027-01-06T17:00:00.000Z');
+  assert.equal(sent({ date: '2027-01-04', time: '15:00' }), undefined);
+  assert.equal(sent({ date: 'quatsch' }), undefined);
+  assert.equal(sent(null), undefined);
+});
+
+test('Bestätigungsmail Tagestermin: 48 Stunden und Wunsch ohne Zusage', () => {
+  const { buildConfirmation } = require('../lib/mailer');
+  const mail = readyWish => buildConfirmation({
+    bookingId: 'A-1', start: '2027-01-05 08:00', end: '2027-01-05 18:00', locationType: 'werkstatt',
+    dropOff: true, returnFrom: '2027-01-07', readyWish
+  }).text;
+  assert.match(mail(null), /innerhalb von 48 Stunden nach der Annahme.*voraussichtlich ab Donnerstag/);
+  assert.doesNotMatch(mail(null), /Wunsch/);
+  assert.match(mail('2027-01-06 15:00'), /48 Stunden[\s\S]*Wir versuchen, dein Rad bis Mittwoch, 06\. Januar 2027, 15:00 Uhr/);
+  // Späterer Wunsch: nur der Wunsch, keine 48 Stunden
+  assert.doesNotMatch(mail('2027-01-11 15:00'), /48 Stunden/);
+});

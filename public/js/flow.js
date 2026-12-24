@@ -88,14 +88,12 @@ const FLOW_SCREENS = [
   // mit den finalen Daten geupdated.
   { id: 'slot-select',
     onEnter: () => window.onEnterSlotSelect?.(),
-    validate: () => !!BookingState.get('selectedSlot') || 'Bitte wähle einen Termin.' },
+    validate: () => !BookingState.get('selectedSlot')
+      ? 'Bitte wähle einen Termin.' : (window.validateReadyWish?.() ?? true) },
 
   { id: 'problem-description',
-    onEnter: () => window.applyDayBookingToProblemScreen?.(),
-    // Optional — außer bei Werkstatt-Reparatur ohne Detailauswahl: dann ist die Beschreibung alles.
-    validate: () => (window.isDayBooking?.() && BookingState.get('serviceType') === 'reparatur'
-                     && !String(BookingState.get('problemDescription') || '').trim())
-      ? 'Bitte beschreibe kurz, was an deinem Rad gemacht werden soll.' : true },
+    // Immer freiwillig, auch bei Werkstatt-Reparatur ohne Detailauswahl (#29).
+    onEnter: () => window.applyDayBookingToProblemScreen?.() },
 
   // Phase 3 — Dein Rad (kombinierter Screen: Marke + Modell + Rahmennummer, alles optional)
   { id: 'bike-brand',

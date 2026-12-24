@@ -39,6 +39,7 @@ function setSite(code) {
     BookingState.set('address', null);
     BookingState.set('geoResult', null);
     BookingState.set('selectedSlot', null);
+    BookingState.set('readyWish', null);
   }
   BookingState.set('site', code);
   // Nur eine Terminart am Standort (z. B. Bremen: nur Werkstatt) → Ort-Frage entfällt.
@@ -94,7 +95,7 @@ function hiddenRepairServiceId() {
   return el?.dataset.repairDedicated === '1' ? (el.dataset.repairService || '') : '';
 }
 
-/** Problem-Screen: bei Werkstatt-Reparatur ohne Detailauswahl ist die Beschreibung Pflicht. */
+/** Problem-Screen: bei Werkstatt-Reparatur ohne Detailauswahl nach dem Problem fragen, freiwillig. */
 function applyDayBookingToProblemScreen() {
   const panel = document.querySelector('[data-screen="problem-description"]');
   if (!panel) return;
@@ -102,10 +103,10 @@ function applyDayBookingToProblemScreen() {
   const hint = panel.querySelector('.screen-panel__hint');
   if (q && !q.dataset.default) q.dataset.default = q.textContent;
   if (hint && !hint.dataset.default) hint.dataset.default = hint.innerHTML;
-  const required = isDayBooking() && BookingState.get('serviceType') === 'reparatur';
-  if (q) q.textContent = required ? 'Was sollen wir an deinem Rad machen?' : q.dataset.default;
+  const repair = isDayBooking() && BookingState.get('serviceType') === 'reparatur';
+  if (q) q.textContent = repair ? 'Magst du uns schon sagen, was los ist?' : q.dataset.default;
   if (hint) {
-    if (required) hint.textContent = 'Beschreib kurz, was nicht funktioniert. Den Rest klären wir in der Werkstatt, den Preis nennen wir dir nach dem Befund.';
+    if (repair) hint.textContent = 'Freiwillig: Beschreib kurz, was nicht funktioniert. Den Rest klären wir in der Werkstatt, den Preis nennen wir dir nach dem Befund.';
     else hint.innerHTML = hint.dataset.default;
   }
 }
