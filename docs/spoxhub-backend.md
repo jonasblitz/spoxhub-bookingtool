@@ -100,10 +100,13 @@ aller Standorte um:
 
 - Nur Inspektion oder Reparatur (kein Aufbau, keine Leistungsauswahl). Reparatur bucht die Leistung
   aus `WORKSHOP_REPAIR_SERVICE_ID` (Airtable-ID der Pauschale „Reparatur“, 5 AW, „ab“-Preis); die
-  Problembeschreibung ist dann Pflicht. Diese Leistung erscheint nicht im normalen Reparatur-Katalog.
+  Problembeschreibung ist freiwillig. Diese Leistung erscheint nicht im normalen Reparatur-Katalog.
   Ohne Variable: Rückfall „Fehlersuche Rad“.
 - Kalender zeigt Abgabetage aus `GET /v1/booking/drop-off-days` (Tageskapazität je Standort), keine
-  Uhrzeit, keine Reservierung. Rückgabe laut SpoxHub, sonst Anzeige +2 Werktage.
+  Uhrzeit, keine Reservierung. Fertig 48 Stunden nach der Annahme (Werktage, Datum laut SpoxHub aus
+  `return_from`, sonst Anzeige +2 Werktage).
+- Wunsch-Fertigstellung (freiwillig, Tag und Uhrzeit) geht als `requested_ready_at` an SpoxHub
+  (Spoxhub/spoxhub#1928, dort zuerst ausrollen). Wird versucht, nicht zugesagt.
 - Keine Anzahlung: statt PayPal „Termin verbindlich buchen“. Gebucht wird über
   `POST /v1/booking/drop-off`, nicht in eTermin, unabhängig von `BOOKING_BACKEND`.
 - Mobile Termine (nur Hamburg) bleiben wie bisher.
