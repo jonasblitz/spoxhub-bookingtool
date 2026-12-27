@@ -129,7 +129,7 @@
     <!-- Buchung bestätigen -->
     <div class="form-section">
       <div class="flex justify-between items-center">
-        <button type="button" class="btn-cta !w-auto !bg-purple-700 !text-white" onclick="goToStep(4)">
+        <button type="button" class="btn-cta btn-cta--outline !w-auto" onclick="goToStep(4)">
           Zurück
         </button>
         <button type="button" class="btn-cta !w-auto" id="btn-confirm" disabled onclick="confirmBooking()">
@@ -142,13 +142,13 @@
     <div id="booking-result" class="hidden">
       <div id="booking-success" class="hidden bg-state-success/10 border border-state-success rounded-xl p-8 text-center space-y-4">
         <div class="text-state-success text-5xl">&#10003;</div>
-        <h3 class="font-display text-neon-lime text-2xl">Buchung bestätigt!</h3>
+        <h3 class="font-display font-black text-neon-lime text-2xl">Buchung bestätigt!</h3>
         <p class="text-white">Du erhältst in Kürze eine Bestätigung per E-Mail.</p>
         <div id="booking-details" class="text-text-secondary text-sm space-y-1"></div>
       </div>
       <div id="booking-error" class="hidden bg-state-danger/10 border border-state-danger rounded-xl p-8 text-center space-y-4">
         <div class="text-state-danger text-5xl">!</div>
-        <h3 class="font-display text-neon-lime text-2xl">Fehler bei der Buchung</h3>
+        <h3 class="font-display font-black text-neon-lime text-2xl">Fehler bei der Buchung</h3>
         <p id="booking-error-msg" class="text-white"></p>
         <button type="button" class="btn-cta !w-auto" onclick="confirmBooking()">Erneut versuchen</button>
       </div>

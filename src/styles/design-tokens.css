@@ -42,7 +42,7 @@
   --color-info:    #3B82F6;
 
   /* ── Typografie ── */
-  --font-display: 'Brush Up', cursive;
+  --font-display: 'Poppins', system-ui, sans-serif; /* Headlines: Poppins Black (900) */
   --font-body:    'Poppins', system-ui, sans-serif;
 
   /* ── Schatten ── */
