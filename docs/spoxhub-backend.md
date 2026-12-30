@@ -70,7 +70,8 @@ Auswertung: `node scripts/spoxhub-shadow-report.js`. Aus: Variable entfernen, Ap
 
 **Stadtwahl.** Erste Frage im Ablauf ist die Stadt. Die Liste kommt mit `SPOXHUB_MASTERDATA=1` aus SpoxHub (`GET /v1/booking/sites`, Spoxhub/spoxhub#1810), sonst aus `data/sites.json`
 (`code` = Standort-Kürzel in SpoxHub, `onlineBooking`, angebotene Terminarten `modes`,
-`workshopAddress`). Standorte mit `onlineBooking: false` (Bremen und Syke ohne `WORKSHOP_DAY_BOOKING=1`, weil sie keinen eTermin-Kalender haben) werden
+`workshopAddress`). In der Datei steht nur Hamburg; Bremen und Syke kommen aus SpoxHub, sobald sie dort aktiv sind.
+Bei nur einem Standort entfällt die Frage. Standorte mit `onlineBooking: false` werden
 angezeigt, buchen aber nicht: Hinweis statt Weiter, keine freien Termine, Reservierung und
 Buchung lehnt der Server ab. Vorgabe per Link oder Einbettung: `?standort=bremen`, im iframe-Loader
 `data-standort="bremen"`, im WordPress-Plugin `[spoxhub_booking standort="bremen"]` – dann entfällt die

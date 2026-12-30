@@ -37,11 +37,11 @@ test('checkBookable: Online-Buchung und Terminart je Standort', () => {
   assert.equal(checkBookable('berlin', 'werkstatt', SITES), 'Unbekannter Standort');
 });
 
-test('data/sites.json: Hamburg ist Standard und online buchbar', () => {
+test('data/sites.json: nur Hamburg, Standard und online buchbar', () => {
   const sites = loadSites();
   const hh = sites.find(s => s.code === 'hamburg');
   assert.ok(hh && hh.default && hh.onlineBooking);
-  assert.deepEqual(sites.map(s => s.code), ['hamburg', 'bremen', 'syke']);
+  assert.deepEqual(sites.map(s => s.code), ['hamburg']);
 });
 
 test('withDayBooking: Bremen (ohne eTermin) nur mit Tagesterminen online', () => {
