@@ -35,7 +35,7 @@ nie ins Repo (das Repo ist öffentlich).
 | Buchung | eTermin-Termin, n8n legt den Auftrag an | `POST /v1/booking/confirm` legt Kunde, Rad, Auftrag und Termin an |
 | Auto-Pause, n8n-Order-Webhook | ja | nein (sonst doppelter Auftrag) |
 | Airtable-Protokoll, Kontakt-Webhook, Superchat, Newsletter | ja | ja |
-| Bestätigungsmail | eTermin oder eigener Mailer | eigener Mailer; mit `SPOXHUB_MAILS=1` aus SpoxHub mit Kalenderdatei (Spoxhub/spoxhub#1354), Tagestermine weiter eigener Mailer |
+| Bestätigungsmail | eTermin oder eigener Mailer | eigener Mailer; mit `SPOXHUB_MAILS=1` aus SpoxHub mit Kalenderdatei (Spoxhub/spoxhub#1354), auch für Tagestermine, sobald SpoxHub den Versand bestätigt (`notified`) |
 | Anzahlung, Erstattung bei Fehler | Bookingtool | Bookingtool |
 
 Leistungen werden über die Airtable-ID zugeordnet: SpoxHub liefert sie in
@@ -110,6 +110,6 @@ aller Standorte um:
   (Spoxhub/spoxhub#1928, dort zuerst ausrollen). Wird versucht, nicht zugesagt.
 - Keine Anzahlung: statt PayPal „Termin verbindlich buchen“. Gebucht wird über
   `POST /v1/booking/drop-off`, nicht in eTermin, unabhängig von `BOOKING_BACKEND`.
-- Mobile Termine (nur Hamburg) bleiben wie bisher.
+- Mobile Termine (nur Hamburg) bleiben wie bisher: Uhrzeit, Anzahlung und genaue Leistungsauswahl.
 
 Ohne Schalter bleibt der bisherige Werkstatt-Ablauf (Uhrzeit, Anzahlung); Bremen ist dann nicht buchbar.

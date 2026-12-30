@@ -126,7 +126,7 @@ test('buildConfirmPayload: Gutschein, Werkstatt, ohne Rechnungsadresse', () => {
   assert.equal(p.bike.vehicle_type, 'ebike');
 });
 
-test('SPOXHUB_MAILS: Confirm bittet SpoxHub um die Kundenmail, Tagestermin nicht', () => {
+test('SPOXHUB_MAILS: Confirm und Tagestermin bitten SpoxHub um die Kundenmail', () => {
   const prev = process.env.SPOXHUB_MAILS;
   try {
     delete process.env.SPOXHUB_MAILS;
@@ -136,11 +136,13 @@ test('SPOXHUB_MAILS: Confirm bittet SpoxHub um die Kundenmail, Tagestermin nicht
     process.env.SPOXHUB_MAILS = '1';
     assert.equal(sx.spoxhubMails(), true);
     assert.equal(sx.buildConfirmPayload({ customer: {}, bike: {} }, { holdId: 'h', selections: [] }).notify_customer, true);
-    const dropOff = sx.buildDropOffPayload(
+    const dropOff = () => sx.buildDropOffPayload(
       { locationType: 'werkstatt', selectedSlot: { date: '2027-01-05', dayBooking: true }, customer: {}, bike: {} },
       { selections: [], idempotencyKey: 'k' }
     );
-    assert.equal('notify_customer' in dropOff, false);
+    assert.equal(dropOff().notify_customer, true);
+    delete process.env.SPOXHUB_MAILS;
+    assert.equal(dropOff().notify_customer, false);
   } finally {
     if (prev === undefined) delete process.env.SPOXHUB_MAILS;
     else process.env.SPOXHUB_MAILS = prev;
