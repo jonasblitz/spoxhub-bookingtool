@@ -101,7 +101,8 @@ aller Standorte um:
 
 - Nur Inspektion oder Reparatur (kein Aufbau, keine Leistungsauswahl). Reparatur bucht die Leistung
   aus `WORKSHOP_REPAIR_SERVICE_ID` (Airtable-ID der Pauschale „Reparatur“, 5 AW, „ab“-Preis); die
-  Problembeschreibung ist freiwillig. Diese Leistung erscheint nicht im normalen Reparatur-Katalog.
+  Problembeschreibung ist freiwillig. Diese Leistung erscheint nicht im normalen Reparatur-Katalog
+  und gilt für jedes Rad; in Airtable trägt sie den Radtyp „Epik“, damit sie ohne die Variable nirgends auftaucht.
   Ohne Variable: Rückfall „Fehlersuche Rad“.
 - Kalender zeigt Abgabetage aus `GET /v1/booking/drop-off-days` (Tageskapazität je Standort), keine
   Uhrzeit, keine Reservierung. Fertig 48 Stunden nach der Annahme (Werktage, Datum laut SpoxHub aus

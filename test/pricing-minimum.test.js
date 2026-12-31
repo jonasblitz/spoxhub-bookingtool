@@ -47,3 +47,20 @@ test('Preisberechnung markiert Positionen und Gesamtbetrag als „ab“ bzw. „
   assert.strictEqual(withMax.hasMaximumPrice, true);
   assert.strictEqual(withMax.hasMinimumPrice, false);
 });
+
+test('Pauschale „Reparatur“ (Radtyp Epik) steht nur mit WORKSHOP_REPAIR_SERVICE_ID im Katalog', async () => {
+  records.push({ id: 'recRep', fields: { Leistung: 'Reparatur', Kategorie: 'Sonstiges', Preis: 39, Dauer: 30, Mindestpreis: true, Fahrradtyp: ['Epik'] } });
+  const find = async () => {
+    invalidateCache();
+    return (await getCatalogForVehicle('cargobike')).bereiche.flatMap(b => b.leistungen).find(l => l.id === 'recRep');
+  };
+  try {
+    delete process.env.WORKSHOP_REPAIR_SERVICE_ID;
+    assert.strictEqual(await find(), undefined);
+    process.env.WORKSHOP_REPAIR_SERVICE_ID = 'recRep';
+    assert.strictEqual((await find()).price, 39);
+  } finally {
+    delete process.env.WORKSHOP_REPAIR_SERVICE_ID;
+    records.pop();
+  }
+});
