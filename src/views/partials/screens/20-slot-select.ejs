@@ -55,6 +55,16 @@
     </div>
   </div>
 
+  <!-- Wunsch-Fertigstellung, nur beim Werkstatt-Tagestermin (applySlotScreenTexts) -->
+  <div id="ready-wish" class="sidebar-card !p-4 mt-4 hidden">
+    <h3 class="text-white font-body font-bold text-base mb-3">Brauchst du dein Rad bis zu einem bestimmten Termin?</h3>
+    <div class="grid grid-cols-2 gap-2">
+      <input type="date" id="ready-wish-date" class="form-input" style="color-scheme: dark" aria-label="Wunsch: fertig bis, Tag" onchange="setReadyWish()">
+      <input type="time" id="ready-wish-time" class="form-input" style="color-scheme: dark" aria-label="Wunsch: fertig bis, Uhrzeit" step="900" onchange="setReadyWish()">
+    </div>
+    <p class="text-text-muted mt-3 text-sm">Freiwillig. Wir versuchen es, können es aber nicht zusagen.</p>
+  </div>
+
   <div class="screen-footer">
     <div class="screen-footer__inner">
       <button type="button" id="btn-slot-next" class="btn-cta" disabled onclick="confirmSlotAndAdvance()">Weiter</button>

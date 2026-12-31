@@ -43,6 +43,8 @@ const BookingState = (() => {
     uploadedFiles: [],
     addressNotes: '',
     selectedSlot: null,
+    // Wunsch-Fertigstellung beim Werkstatt-Tagestermin: { date, time } oder null
+    readyWish: null,
     pricing: null,
     bookingResult: null,
     // Traffic-Source (last-touch attribution). Wird von public/js/source.js

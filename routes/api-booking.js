@@ -281,7 +281,10 @@ async function finalizeDropOff(state, { publicBase }) {
     publicBase, notes,
     startDateTime: `${slot.date} ${from}`,
     endDateTime: `${slot.date} ${to}`,
-    returnFrom: data.return_from || slot.returnFrom || null
+    returnFrom: data.return_from || slot.returnFrom || null,
+    readyWish: spoxhub.readyWish(state),
+    // Nur wenn SpoxHub es bestätigt: Eine ältere booking-api übergeht notify_customer, dann mailen wir selbst.
+    mailedBySpoxhub: data.notified === true
   });
   if (result.body) result.body.site = site.code;
   return result;
@@ -291,7 +294,7 @@ async function finalizeDropOff(state, { publicBase }) {
  * Nach einer Buchung in SpoxHub (Termin oder Abgabetag): Airtable-Protokoll,
  * Kontakt-Webhook, Superchat, Newsletter, Bestätigungsmail, Analytics.
  */
-async function afterSpoxhubBooking(state, bookingId, { publicBase, notes, startDateTime, endDateTime, returnFrom = null, mailedBySpoxhub = false }) {
+async function afterSpoxhubBooking(state, bookingId, { publicBase, notes, startDateTime, endDateTime, returnFrom = null, readyWish = null, mailedBySpoxhub = false }) {
   const c = state.customer || {};
 
   // Airtable-Protokoll wie bisher; die eTermin-ID bleibt leer.
@@ -338,7 +341,7 @@ async function afterSpoxhubBooking(state, bookingId, { publicBase, notes, startD
   }
 
   // Bestätigungsmail: mit SPOXHUB_MAILS=1 schickt SpoxHub sie samt Kalenderdatei
-  // (Spoxhub/spoxhub#1354), sonst die eigene. Tagestermine mailt weiter das Bookingtool.
+  // (Spoxhub/spoxhub#1354), sonst die eigene.
   const ownMail = !mailedBySpoxhub && await mailer.canSend().catch(() => false);
   if (mailedBySpoxhub) {
     console.log(`[spoxhub] Bestätigungsmail ${bookingId} kommt aus SpoxHub`);
@@ -362,6 +365,7 @@ async function afterSpoxhubBooking(state, bookingId, { publicBase, notes, startD
       depositAmount: state.payment?.amount,
       dropOff:      !!state.selectedSlot?.dayBooking,
       returnFrom,
+      readyWish,
       vehicleLabel: state.vehicleType === 'ebike' ? 'E-Bike' : 'Cargobike',
       bikeBrand:    state.bike?.marke,
       bikeModel:    state.bike?.modell

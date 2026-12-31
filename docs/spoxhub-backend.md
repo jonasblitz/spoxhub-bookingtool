@@ -35,7 +35,7 @@ nie ins Repo (das Repo ist öffentlich).
 | Buchung | eTermin-Termin, n8n legt den Auftrag an | `POST /v1/booking/confirm` legt Kunde, Rad, Auftrag und Termin an |
 | Auto-Pause, n8n-Order-Webhook | ja | nein (sonst doppelter Auftrag) |
 | Airtable-Protokoll, Kontakt-Webhook, Superchat, Newsletter | ja | ja |
-| Bestätigungsmail | eTermin oder eigener Mailer | eigener Mailer; mit `SPOXHUB_MAILS=1` aus SpoxHub mit Kalenderdatei (Spoxhub/spoxhub#1354), Tagestermine weiter eigener Mailer |
+| Bestätigungsmail | eTermin oder eigener Mailer | eigener Mailer; mit `SPOXHUB_MAILS=1` aus SpoxHub mit Kalenderdatei (Spoxhub/spoxhub#1354), auch für Tagestermine, sobald SpoxHub den Versand bestätigt (`notified`) |
 | Anzahlung, Erstattung bei Fehler | Bookingtool | Bookingtool |
 
 Leistungen werden über die Airtable-ID zugeordnet: SpoxHub liefert sie in
@@ -101,12 +101,16 @@ aller Standorte um:
 
 - Nur Inspektion oder Reparatur (kein Aufbau, keine Leistungsauswahl). Reparatur bucht die Leistung
   aus `WORKSHOP_REPAIR_SERVICE_ID` (Airtable-ID der Pauschale „Reparatur“, 5 AW, „ab“-Preis); die
-  Problembeschreibung ist dann Pflicht. Diese Leistung erscheint nicht im normalen Reparatur-Katalog.
+  Problembeschreibung ist freiwillig. Diese Leistung erscheint nicht im normalen Reparatur-Katalog
+  und gilt für jedes Rad; in Airtable trägt sie den Radtyp „Epik“, damit sie ohne die Variable nirgends auftaucht.
   Ohne Variable: Rückfall „Fehlersuche Rad“.
 - Kalender zeigt Abgabetage aus `GET /v1/booking/drop-off-days` (Tageskapazität je Standort), keine
-  Uhrzeit, keine Reservierung. Rückgabe laut SpoxHub, sonst Anzeige +2 Werktage.
+  Uhrzeit, keine Reservierung. Fertig 48 Stunden nach der Annahme (Werktage, Datum laut SpoxHub aus
+  `return_from`, sonst Anzeige +2 Werktage).
+- Wunsch-Fertigstellung (freiwillig, Tag und Uhrzeit) geht als `requested_ready_at` an SpoxHub
+  (Spoxhub/spoxhub#1928, dort zuerst ausrollen). Wird versucht, nicht zugesagt.
 - Keine Anzahlung: statt PayPal „Termin verbindlich buchen“. Gebucht wird über
   `POST /v1/booking/drop-off`, nicht in eTermin, unabhängig von `BOOKING_BACKEND`.
-- Mobile Termine (nur Hamburg) bleiben wie bisher.
+- Mobile Termine (nur Hamburg) bleiben wie bisher: Uhrzeit, Anzahlung und genaue Leistungsauswahl.
 
 Ohne Schalter bleibt der bisherige Werkstatt-Ablauf (Uhrzeit, Anzahlung); Bremen ist dann nicht buchbar.

@@ -75,8 +75,9 @@ function applySlotScreenTexts() {
   const day = !!window.isDayBooking?.();
   if (q) q.textContent = day ? 'Wann bringst du dein Rad vorbei?' : q.dataset.default;
   if (hint) hint.textContent = day
-    ? 'Wähle den Tag, an dem du dein Rad in die Werkstatt bringst. In der Regel ist es nach 2 Werktagen fertig.'
+    ? 'Wähle den Tag, an dem du dein Rad in die Werkstatt bringst. Fertig ist es innerhalb von 48 Stunden nach der Annahme, Wochenenden und Feiertage zählen nicht mit.'
     : hint.dataset.default;
+  document.getElementById('ready-wish')?.classList.toggle('hidden', !day);
 }
 
 async function loadDropOffDays() {
@@ -115,6 +116,25 @@ function addWorkdays(dateStr, n) {
   return formatDateStr(d);
 }
 
+/** Wunsch-Fertigstellung merken; ohne Tag gibt es keinen Wunsch. */
+function setReadyWish() {
+  const date = document.getElementById('ready-wish-date')?.value || '';
+  const time = document.getElementById('ready-wish-time')?.value || '';
+  BookingState.set('readyWish', date ? { date, time } : null);
+}
+window.setReadyWish = setReadyWish;
+
+/** true oder Fehlertext: Der Wunsch muss nach dem Beginn der Abgabe liegen. */
+function validateReadyWish() {
+  const slot = BookingState.get('selectedSlot');
+  const wish = BookingState.get('readyWish');
+  if (!slot?.dayBooking || !wish?.date) return true;
+  const at = `${wish.date} ${wish.time || slot.dropOffTo || '18:00'}`;
+  return at > `${slot.date} ${slot.dropOffFrom || '08:00'}`
+    || 'Dein Wunschtermin liegt vor der Abgabe. Bitte wähle einen späteren Zeitpunkt.';
+}
+window.validateReadyWish = validateReadyWish;
+
 function selectDropOffDay(dateStr) {
   const info = monthAvailability[dateStr] || {};
   const from = info.dropOffFrom || null;
@@ -132,6 +152,9 @@ function selectDropOffDay(dateStr) {
     returnFrom,
     label: `${fmt(dateStr)}${window_}`
   });
+
+  const wishDate = document.getElementById('ready-wish-date');
+  if (wishDate) wishDate.min = dateStr;
 
   const slotsGrid = document.getElementById('slots-grid');
   const placeholder = document.getElementById('slots-placeholder');
